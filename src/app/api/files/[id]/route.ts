@@ -56,9 +56,17 @@ export async function GET(
     const { response } = await fetchUpstream(
       session,
       objectUrl(session.instance, "file", id, true),
-      { file: true },
+      {
+        file: true,
+        ...(inlinePdf && request.headers.get("range")
+          ? { range: request.headers.get("range") || undefined }
+          : {}),
+      },
     );
-    return await downloadResponse(response, `ilias-file-${id}`, { inlinePdf });
+    return await downloadResponse(response, `ilias-file-${id}`, {
+      inlinePdf,
+      inlineMedia: inlinePdf,
+    });
   } catch (e) {
     if (e instanceof IliasError && e.status === 401)
       return fileSignInRequired(request, e.message);

@@ -155,7 +155,7 @@ export function SettingsView({
               {
                 title: "Files",
                 description:
-                  "Open PDFs in the browser and download other files through your ILIAS session.",
+                  "Open PDFs in the browser, play video and audio files natively, and download other files through your ILIAS session.",
                 supported: true,
                 htmlBased: false,
               },

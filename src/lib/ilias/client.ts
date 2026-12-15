@@ -109,6 +109,8 @@ export async function fetchUpstream(
     /** Allow a multipart form post whose file parts are all empty sentinels
      * (e.g. deleting an existing file without uploading a replacement). */
     allowEmptyMultipart?: boolean;
+    /** Range header for media streaming (bytes=... passthrough). */
+    range?: string;
   } = {},
 ) {
   if (options.form && options.multipart)
@@ -165,6 +167,7 @@ export async function fetchUpstream(
             : options.file
               ? "*/*"
               : "text/html",
+          ...(options.range ? { Range: options.range } : {}),
           ...(form || multipart
             ? {
                 ...(form

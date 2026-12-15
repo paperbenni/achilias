@@ -89,13 +89,27 @@ export function objectHref(type: string, id: string, demo = false) {
       return undefined;
   }
 }
+export const MEDIA_FILE_EXTENSION = /\.(mp4|mov|webm|m4v|mp3|wav|ogg|m4a|opus)$/i;
+
+/** Media files (video/audio) get the native player page instead of a download. */
+export function isMediaFileItem(item: Item) {
+  return (
+    item.type === "file" &&
+    (MEDIA_FILE_EXTENSION.test(item.title.trim()) ||
+      /\b(mp4|mov|webm|m4v|mp3|wav|ogg|m4a|opus|video|audio)\b/i.test(item.meta))
+  );
+}
+
 export function itemHref(item: Item, demo = false) {
+  if (isMediaFileItem(item))
+    return `/media/${item.id}${demo ? "?demo=1" : ""}`;
   return objectHref(item.type, item.id, demo) ?? item.sourceUrl;
 }
 
 /** File titles open the browser viewer; explicit download actions use itemHref. */
 export function itemOpenHref(item: Item, demo = false) {
   const href = itemHref(item, demo);
+  if (isMediaFileItem(item)) return href;
   return item.type === "file" ? `${href}${demo ? "&" : "?"}view=1` : href;
 }
 export function isFileItem(item: Item) {
@@ -105,7 +119,8 @@ export function isFileItem(item: Item) {
 /** Repair legacy icon-based classifications, including saved and recent items. */
 export function normalizeItemType(item: Item): Item {
   if (item.type !== "unknown" && objectTypes[item.type]) return item;
-  return fileControllerReference(item.sourceUrl) === item.id
+  return fileControllerReference(item.sourceUrl) === item.id ||
+    MEDIA_FILE_EXTENSION.test(item.title.trim())
     ? { ...item, type: "file" }
     : item;
 }

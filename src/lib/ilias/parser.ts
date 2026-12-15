@@ -1,4 +1,5 @@
 import { fileControllerReference } from "./file-reference";
+import { MEDIA_FILE_EXTENSION } from "./items";
 import { profileName } from "./profile-name";
 import { readIliasVersion } from "./compatibility";
 import { cleanText as clean } from "./text";
@@ -188,7 +189,14 @@ export function parsePage(html: string, sourceUrl: string): IliasPage {
       /(?:lg_div_|item_)(\d+)/,
     )?.[1];
     if (!id) return;
-    const type = (targetType || iconType || "unknown").toLowerCase();
+    const rawType = (targetType || iconType || "unknown").toLowerCase();
+    // Media files without a usable type reference (e.g. plain mp4 uploads)
+    // are still files: the extension is unambiguous enough for routing,
+    // and the file proxy verifies the real content type before playing.
+    const type =
+      rawType === "unknown" && MEDIA_FILE_EXTENSION.test(title.trim())
+        ? "file"
+        : rawType;
     const webLink = type === "webr";
     const key = `${type}:${id}`;
     if (seen.has(key)) return;

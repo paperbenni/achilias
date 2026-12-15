@@ -194,7 +194,7 @@ The helper’s temporary connection code lasts ten minutes. Cancel and retry fro
 
 - Server-rendered dashboard content, course/group browsing, nested folders and categories.
 - Course and group pages distinguish guest access from membership, offer the ILIAS join action when available, and show an unavailable state instead of an unrelated redirect.
-- Authenticated, streamed file downloads. Errors stay in the interface rather than opening a JSON error page.
+- Authenticated, streamed file downloads (range-capable, so seeking works), with native in-browser playback pages for video and audio files. Errors stay in the interface rather than opening a JSON error page.
 - Course introduction text and original course-tool links.
 - Native exercise/tutor workspace: Übungseinheiten, submission review and downloads, assessment status and marks, private tutor notes, learner feedback, and unit creation/fixed-deadline editing.
 - Native forum browsing and reading: topic cards with discussion-text previews, thread search, unread filtering, pin/closed indicators, formatted posts, reply context, post links, chronological views, and thread/post pagination. Search and sorting apply to the loaded page.

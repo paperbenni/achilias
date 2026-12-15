@@ -22,7 +22,9 @@ import {
   findOwnPresentationUrl,
   parseCreateLink,
   parseExerciseUnits,
+  findPeerReviewOverviewUrl,
   parseOwnPresentation,
+  parsePeerReviewOverview,
   parseOwnTeamPage,
   parseOwnSubmissionScreen,
   parseBulkDownloadForm,
@@ -236,9 +238,34 @@ export async function getExerciseState(
         ownSubmission = null;
       }
     }
+    let peerReviews: ExerciseState["peerReviews"];
+    if (unitId && !creating) {
+      try {
+        const overviewUrl = findPeerReviewOverviewUrl(
+          result.catalog.html,
+          result.catalog.url,
+          exerciseId,
+          unitId,
+        );
+        if (overviewUrl) {
+          const overview = await fetchAuthenticatedHtml(session, overviewUrl);
+          const parsed = parsePeerReviewOverview(
+            overview.html,
+            overview.url,
+            exerciseId,
+            unitId,
+            overview.url,
+          );
+          if (parsed.recognized) peerReviews = parsed.rows;
+        }
+      } catch {
+        peerReviews = undefined;
+      }
+    }
     return {
       ...state,
       bulkDownload: result.bulkDownload,
+      ...(peerReviews ? { peerReviews } : {}),
       ownSubmission,
       units: result.units,
       submissions: unitId ? result.grading?.submissions || [] : [],
@@ -757,6 +784,9 @@ async function discoverOwnSubmissionInternal(
         canUpload,
         canUploadZip,
         ...(team ? { team } : {}),
+        ...(parsedPresentation.peerReview
+          ? { peerReview: parsedPresentation.peerReview }
+          : {}),
         ...uploadLimits,
         files: parsed.files,
         lateWarning: parsed.lateWarning,
@@ -779,6 +809,9 @@ async function discoverOwnSubmissionInternal(
         recognized: true,
         canUpload: false,
         ...(team ? { team } : {}),
+        ...(parsedPresentation.peerReview
+          ? { peerReview: parsedPresentation.peerReview }
+          : {}),
         files: parsedPresentation.submittedTitles.map((title) => ({
           id: "",
           title,

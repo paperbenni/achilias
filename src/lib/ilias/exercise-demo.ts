@@ -143,8 +143,18 @@ export function demoExercise(state: ExerciseState): ExerciseState {
     tutor: true,
     canCreate: true,
     recognized: true,
-    ownSubmission: {
+    peerReviews: [
+        { recipient: "Maya Chen", giver: "Alex Example", valid: true },
+        { recipient: "Alex Example", giver: "Jonas Becker", valid: false },
+      ],
+      ownSubmission: {
       recognized: true,
+      peerReview: {
+        given: "1 of 2",
+        received: "0",
+        deadline: "20 Nov 2026, 18:00 (demo)",
+        giveUrl: base,
+      },
       team: {
         members: ["Alex Example", "Maya Chen", "Jonas Becker"],
         sourceUrl: base,

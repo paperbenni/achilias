@@ -13,10 +13,13 @@ import { sanitizeIliasHtml } from "./html";
 import type {
   AssessmentStatus,
   ExerciseUnit,
+  OwnPeerReviewStatus,
   OwnSubmissionFile,
+  PeerReviewRow,
   Submission,
   UnitSettings,
 } from "./exercise-types";
+export type { OwnPeerReviewStatus, PeerReviewRow };
 
 /** The table column holding the submission date, in English or German UIs. */
 const submissionDateColumn =
@@ -667,6 +670,7 @@ export function findOwnPresentationUrl(
 export type ParsedOwnPresentation = {
   submissionUrl?: string;
   teamUrl?: string;
+  peerReview: OwnPeerReviewStatus | null;
   /** Team members from the presentation property; [] when ILIAS says the
    * learner has no team yet, null when no team property was offered. */
   teamMembers: string[] | null;
@@ -720,6 +724,41 @@ export function parseOwnPresentation(
       .filter(Boolean);
     teamMembers = names.slice(0, 100);
   });
+  const giveUrl = ownLinks($, html, source, "a[href], a[data-action]").find(
+    (url) =>
+      exerciseChainCommand(
+        url,
+        PEER_REVIEW_CHAIN,
+        ["editpeerreview"],
+        exerciseId,
+        unitId,
+      ),
+  );
+  const peerProperty = (pattern: RegExp) => {
+    let found: string | undefined;
+    $(".il-item-property-name").each((_, node) => {
+      if (found !== undefined) return;
+      if (!pattern.test(clean($(node).text()))) return;
+      found =
+        clean($(node).siblings(".il-item-property-value").text()).slice(0, 300) ||
+        undefined;
+    });
+    return found;
+  };
+  const peerGiven = peerProperty(/given feedback|gegebenes feedback/i);
+  const peerReceived = peerProperty(/received feedbacks?|erhaltenes feedback/i);
+  const peerDeadline = peerProperty(
+    /feedback deadline|feedback geben bis/i,
+  );
+  const peerReview: OwnPeerReviewStatus | null =
+    peerGiven || peerReceived || peerDeadline || giveUrl
+      ? {
+          ...(peerGiven ? { given: peerGiven } : {}),
+          ...(peerReceived ? { received: peerReceived } : {}),
+          ...(peerDeadline ? { deadline: peerDeadline } : {}),
+          ...(giveUrl ? { giveUrl } : {}),
+        }
+      : null;
   let submittedTitles: string[] | null = null;
   $(".il-item-property-name").each((_, node) => {
     if (submittedTitles !== null) return;
@@ -737,7 +776,7 @@ export function parseOwnPresentation(
       .map((part) => clean(load(part).text()))
       .filter(Boolean) || text.split(/\s{2,}/).filter(Boolean);
   });
-  return { submissionUrl, teamUrl, teamMembers, submittedTitles };
+  return { submissionUrl, teamUrl, teamMembers, peerReview, submittedTitles };
 }
 export type ParsedOwnSubmissionScreen = {
   recognized: boolean;
@@ -1224,4 +1263,79 @@ export function parseBulkDownloadForm(
     return { action, fields, command };
   }
   return null;
+}
+const PEER_REVIEW_CHAIN = [
+  "ilAssignmentPresentationGUI",
+  "ilExSubmissionGUI",
+  "ilExPeerReviewGUI",
+];
+
+/** Tutor peer-review overview link from the assignment (editor) table. */
+export function findPeerReviewOverviewUrl(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): string | undefined {
+  const $ = load(html);
+  return ownLinks($, html, source, "a[href]").find(
+    (url) =>
+      exerciseChainCommand(
+        url,
+        ["ilExAssignmentEditorGUI", "ilExPeerReviewGUI"],
+        ["showpeerreviewoverview"],
+        exerciseId,
+        unitId,
+      ) ||
+      exerciseChainCommand(
+        url,
+        ["ilExerciseManagementGUI", "ilExPeerReviewGUI"],
+        ["showpeerreviewoverview"],
+        exerciseId,
+        unitId,
+      ),
+  );
+}
+
+/** Peer-review overview table: recipient | giver | status ("valid" or empty). */
+export function parsePeerReviewOverview(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  url: string,
+): { recognized: boolean; rows: PeerReviewRow[] } {
+  void source;
+  const chained =
+    exerciseChainCommand(
+      url,
+      ["ilExAssignmentEditorGUI", "ilExPeerReviewGUI"],
+      ["showpeerreviewoverview"],
+      exerciseId,
+      unitId,
+    ) ||
+    exerciseChainCommand(
+      url,
+      ["ilExerciseManagementGUI", "ilExPeerReviewGUI"],
+      ["showpeerreviewoverview"],
+      exerciseId,
+      unitId,
+    );
+  if (!chained) return { recognized: false, rows: [] };
+  const $ = load(html);
+  const rows: PeerReviewRow[] = [];
+  $("table tbody tr").each((_, row) => {
+    const cells = $(row).children("td");
+    if (cells.length < 3) return;
+    const recipient = clean(cells.eq(0).text()).slice(0, 300);
+    const giver = clean(cells.eq(1).text()).slice(0, 300);
+    if (!recipient || !giver) return;
+    const status = clean(cells.eq(2).text());
+    rows.push({
+      recipient,
+      giver,
+      valid: /^(valid|gültig)$/i.test(status),
+    });
+  });
+  return { recognized: rows.length > 0, rows: rows.slice(0, 500) };
 }

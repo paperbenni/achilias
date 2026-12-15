@@ -553,6 +553,30 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
                   </Button>
                 </div>
               )}
+              {state.peerReviews && state.peerReviews.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">Peer review overview</h3>
+                  <ItemGroup aria-label="Peer review overview">
+                    {state.peerReviews.map((row, index) => (
+                      <Item key={index} variant="outline" role="listitem">
+                        <ItemContent className="min-w-0">
+                          <ItemTitle className="max-w-full line-clamp-none">
+                            {row.giver} → {row.recipient}
+                          </ItemTitle>
+                          <ItemDescription>
+                            {row.valid ? "Valid feedback" : "Feedback not valid yet"}
+                          </ItemDescription>
+                        </ItemContent>
+                        <ItemActions>
+                          <Badge variant={row.valid ? "secondary" : "outline"}>
+                            {row.valid ? "Valid" : "Pending"}
+                          </Badge>
+                        </ItemActions>
+                      </Item>
+                    ))}
+                  </ItemGroup>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <ToggleGroup
                   type="single"

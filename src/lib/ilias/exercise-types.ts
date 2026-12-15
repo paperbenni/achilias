@@ -65,6 +65,8 @@ export type ExerciseState = {
   bulkDownload: boolean;
   sourceUrl: string;
   ownSubmission: OwnSubmission | null;
+  /** Tutor peer-review overview rows for the selected unit, when offered. */
+  peerReviews?: PeerReviewRow[];
 };
 /** One file the learner has already handed in. The id is empty when ILIAS
  * only listed the title (the no-upload panel path). downloadUrl is
@@ -78,6 +80,18 @@ export type OwnSubmissionFile = {
   downloadUrl?: string;
 };
 /** The learner's own submission panel for one unit, when ILIAS offers one. */
+export type OwnPeerReviewStatus = {
+  given?: string;
+  received?: string;
+  deadline?: string;
+  giveUrl?: string;
+};
+export type PeerReviewRow = {
+  recipient: string;
+  giver: string;
+  /** ILIAS marks the review valid once the giver submitted it. */
+  valid: boolean;
+};
 export type OwnSubmissionTeam = {
   members: string[];
   sourceUrl: string;
@@ -87,6 +101,7 @@ export type OwnSubmission = {
   canUpload: boolean;
   /** The learner's own team for team units, when ILIAS lists one. */
   team?: OwnSubmissionTeam;
+  peerReview?: OwnPeerReviewStatus;
   /** ILIAS offers the ZIP upload form (extracts into separate files). */
   canUploadZip?: boolean;
   files: OwnSubmissionFile[];

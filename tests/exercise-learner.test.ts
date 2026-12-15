@@ -874,3 +874,112 @@ test("discovered panel carries the own team from the team page", async () => {
   expect(result.panel.team?.members).toEqual(["Alex Example", "Maya Chen"]);
   expect(result.panel.team?.sourceUrl).toContain("cmd=submissionScreenTeam");
 });
+
+test("presentation parser reads peer review status and the give-feedback link", async () => {
+  const parsed = parseOwnPresentation(
+    await fixture("presentation-peer"),
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(parsed.peerReview).toMatchObject({
+    given: "1 of 2",
+    received: "0",
+    deadline: "20. Nov 2026, 18:00",
+  });
+  expect(parsed.peerReview?.giveUrl).toContain("cmd=editPeerReview");
+  const plain = parseOwnPresentation(
+    await fixture("presentation"),
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(plain.peerReview).toBeNull();
+});
+
+test("peer review overview parser reads giver/recipient/valid rows and rejects foreign chains", async () => {
+  const { findPeerReviewOverviewUrl, parsePeerReviewOverview } = await import(
+    "../src/lib/ilias/exercise-parser"
+  );
+  const catalog = await readFile(
+    new URL("./fixtures/exercise-editor-catalog-peer.html", import.meta.url),
+    "utf8",
+  );
+  const found = findPeerReviewOverviewUrl(catalog, screenUrl, "401", "501");
+  expect(found).toContain("cmd=showPeerReviewOverview");
+  expect(findPeerReviewOverviewUrl(catalog, screenUrl, "401", "502")).toBeUndefined();
+  const parsed = parsePeerReviewOverview(
+    await fixture("peer-overview"),
+    screenUrl,
+    "401",
+    "501",
+    found!,
+  );
+  expect(parsed.recognized).toBe(true);
+  expect(parsed.rows).toEqual([
+    { recipient: "Maya Chen", giver: "Alex Example", valid: true },
+    { recipient: "Alex Example", giver: "Jonas Becker", valid: false },
+    { recipient: "Jonas Becker", giver: "Maya Chen", valid: false },
+  ]);
+  const foreign = found!.replace("ref_id=401", "ref_id=999");
+  expect(
+    parsePeerReviewOverview(await fixture("peer-overview"), screenUrl, "401", "501", foreign)
+      .recognized,
+  ).toBe(false);
+});
+
+test("discovered learner panel carries peer review status from the presentation", async () => {
+  const [root, presentationPeer, screen, uploadZip] = await Promise.all([
+    fixture("root"),
+    fixture("presentation-peer"),
+    fixture("submission"),
+    fixture("upload-zip"),
+  ]);
+  let extracted = false;
+  upstreamTransport.fetch = mock(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("goto.php"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: rootUrl },
+        });
+      const cmd = target.searchParams.get("cmd") || "";
+      const cmdClass = target.searchParams.get("cmdClass") || "";
+      if (init?.method === "POST") {
+        if (cmd === "upload") {
+          extracted = true;
+          return new Response(
+            JSON.stringify({ status: 1, message: "", "": "bundle.zip" }),
+            { headers: { "content-type": "application/json" } },
+          );
+        }
+        if (cmd === "addUpload")
+          return new Response(null, {
+            status: 302,
+            headers: { location: screenUrl },
+          });
+        throw new Error(`Unexpected POST ${target.href}`);
+      }
+      const html =
+        cmdClass === "ilAssignmentPresentationGUI"
+          ? presentationPeer
+          : cmd === "submissionScreen"
+            ? extracted
+              ? await fixture("submission-zip-done")
+              : screen
+            : cmd === "uploadZipForm"
+              ? uploadZip
+              : root;
+      return new Response(html, { headers: { "content-type": "text/html" } });
+    },
+  ) as unknown as typeof fetch;
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await submitOwnZipSubmission(session(), "401", "501", zipFile());
+  expect(result.outcomes[0].status).toBe("confirmed");
+  expect(result.panel.peerReview).toMatchObject({
+    given: "1 of 2",
+    received: "0",
+  });
+  expect(result.panel.peerReview?.giveUrl).toContain("cmd=editPeerReview");
+});

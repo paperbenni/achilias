@@ -420,6 +420,38 @@ export function OwnSubmissionPanel({
             </div>
           </div>
         )}
+        {panel.peerReview && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Peer review</h3>
+            <dl className="grid gap-x-8 gap-y-2 sm:grid-cols-3">
+              {panel.peerReview.given && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">Given feedback</dt>
+                  <dd className="text-sm">{panel.peerReview.given}</dd>
+                </div>
+              )}
+              {panel.peerReview.received && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">Received feedback</dt>
+                  <dd className="text-sm">{panel.peerReview.received}</dd>
+                </div>
+              )}
+              {panel.peerReview.deadline && (
+                <div>
+                  <dt className="text-xs text-muted-foreground">Feedback deadline</dt>
+                  <dd className="text-sm">{panel.peerReview.deadline}</dd>
+                </div>
+              )}
+            </dl>
+            {panel.peerReview.giveUrl && (
+              <div>
+                <OriginalLink href={panel.peerReview.giveUrl} compact>
+                  Give feedback in ILIAS
+                </OriginalLink>
+              </div>
+            )}
+          </div>
+        )}
         {panel.canUpload ? (
           <form
             className="flex flex-col gap-3"

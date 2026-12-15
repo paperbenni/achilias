@@ -6,7 +6,7 @@ import { formToParams } from "./html-forms";
 import { sanitizeIliasHtml } from "./html";
 import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
 import { objectUrl, upstreamUrl } from "./config";
-import { validObjectId } from "./identifiers";
+import { allValidObjectIds, validObjectId } from "./identifiers";
 import { emptyPage, getWorkspaceContext } from "./workspace-context";
 import type { Session } from "./session";
 import type {
@@ -46,7 +46,7 @@ import {
 import { upstreamLink } from "./links";
 import { demoExercise } from "./exercise-demo";
 function validIds(...ids: string[]) {
-  if (!ids.every(validObjectId))
+  if (!allValidObjectIds(...ids))
     throw new IliasError("Invalid exercise address.", 400);
 }
 function scopedUnitUrl(

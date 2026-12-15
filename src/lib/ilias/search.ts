@@ -1,4 +1,5 @@
 import { dashboardUrl, FREIBURG, upstreamUrl } from "./config";
+import { dedupePending } from "./dedupe";
 import {
   fetchAuthenticatedHtml,
   fetchUpstream,
@@ -105,18 +106,16 @@ async function discoverSearchForm(session: Session): Promise<SearchForm> {
   if (shared) {
     const form = await shared.catch(() => null);
     if (form && form.instance === session.instance) return form;
+    discovering.delete(session.id);
   }
-  const task = readSearchForm(session);
-  discovering.set(session.id, task);
-  try {
-    const form = await task;
-    return form;
-  } catch (error) {
-    clearSearchFormCache(session.id);
-    throw error;
-  } finally {
-    if (discovering.get(session.id) === task) discovering.delete(session.id);
-  }
+  return dedupePending(discovering, session.id, async () => {
+    try {
+      return await readSearchForm(session);
+    } catch (error) {
+      clearSearchFormCache(session.id);
+      throw error;
+    }
+  });
 }
 
 async function submitSearch(session: Session, form: SearchForm, query: string, root?: string) {

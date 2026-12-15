@@ -36,12 +36,17 @@ async function listingsFor(sessionId: string) {
     ...item, context: item.context || (root ? path(root) : undefined),
   })) }));
 }
-export async function indexedSearchItems(sessionId: string): Promise<Item[]> {
-  return mergeItems(...(await listingsFor(sessionId)).map(({ items }) => items)).slice(0, 4000);
+type Listings = Awaited<ReturnType<typeof listingsFor>>;
+
+function indexedFromListings(listings: Listings): Item[] {
+  return mergeItems(...listings.map(({ items }) => items)).slice(0, 4000);
 }
-/** Parents of recently opened folders find siblings before exploring unrelated courses. */
-export async function nearbySearchRoots(sessionId: string, preferred: string[] = []): Promise<Item[]> {
-  const listings = await listingsFor(sessionId);
+
+export async function indexedSearchItems(sessionId: string): Promise<Item[]> {
+  return indexedFromListings(await listingsFor(sessionId));
+}
+
+function nearbyRootsFromListings(listings: Listings, preferred: string[]): Item[] {
   const recent = mergeItems(
     preferred.flatMap((key) => listings.flatMap(({ root, items }) =>
       [root, ...items].filter((item): item is Item => !!item && itemKey(item) === key))),
@@ -49,6 +54,24 @@ export async function nearbySearchRoots(sessionId: string, preferred: string[] =
   ).slice(0, 4);
   const parents = recent.flatMap((child) => listings.flatMap(({ root, items }) =>
     root && items.some((item) => itemKey(item) === itemKey(child)) ? [root] : []));
-  return mergeItems(parents, recent, await indexedSearchItems(sessionId))
+  return mergeItems(parents, recent, indexedFromListings(listings))
     .filter((item) => item.available && isContainerType(item.type));
+}
+
+/** Parents of recently opened folders find siblings before exploring unrelated courses. */
+export async function nearbySearchRoots(sessionId: string, preferred: string[] = []): Promise<Item[]> {
+  return nearbyRootsFromListings(await listingsFor(sessionId), preferred);
+}
+
+/** One listings snapshot for both the indexed items and the nearby roots,
+ * so discoverNearby does not read the store twice per search. */
+export async function nearbyDiscovery(
+  sessionId: string,
+  preferred: string[] = [],
+): Promise<{ indexed: Item[]; roots: Item[] }> {
+  const listings = await listingsFor(sessionId);
+  return {
+    indexed: indexedFromListings(listings),
+    roots: nearbyRootsFromListings(listings, preferred),
+  };
 }

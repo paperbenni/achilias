@@ -2,7 +2,7 @@ import { objectUrl } from "./config";
 import { fetchPage } from "./client";
 import { isContainerType, itemKey } from "./items";
 import { loadWorkspacePage } from "./page-cache";
-import { indexedSearchItems, nearbySearchRoots } from "./search-index";
+import { nearbyDiscovery } from "./search-index";
 import type { Session } from "./session";
 import type { Item } from "./types";
 
@@ -15,8 +15,9 @@ export async function discoverNearby(
   signal: AbortSignal,
   publish: (items: Item[]) => void,
 ) {
-  publish(await indexedSearchItems(session.id));
-  const queue = (await nearbySearchRoots(session.id, preferred)).slice(0, 12).map((item) => ({ item, depth: 0 }));
+  const { indexed, roots } = await nearbyDiscovery(session.id, preferred);
+  publish(indexed);
+  const queue = roots.slice(0, 12).map((item) => ({ item, depth: 0 }));
   const visited = new Set<string>();
   let budget = 12;
   async function worker() {

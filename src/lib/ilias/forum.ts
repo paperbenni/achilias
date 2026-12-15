@@ -11,7 +11,8 @@ import type {
   ForumState,
 } from "./forum-types";
 import { emptyPage, getWorkspaceContext } from "./workspace-context";
-import { validObjectId } from "./identifiers";
+import { dedupePending } from "./dedupe";
+import { allValidObjectIds, validObjectId } from "./identifiers";
 function validForumPage(page: number) {
   return Number.isInteger(page) && page >= 0 && page <= 99999;
 }
@@ -111,23 +112,14 @@ function cachedForumSource(session: Session, forumId: string) {
 async function forumSource(session: Session, forumId: string) {
   const cached = cachedForumSource(session, forumId);
   if (cached) return cached;
-  const key = sourceKey(session, forumId);
-  const pending = pendingForumSources.get(key);
-  if (pending) return pending;
-  const task = (async () => {
+  return dedupePending(pendingForumSources, sourceKey(session, forumId), async () => {
     const overview = await fetchAuthenticatedHtml(
       session,
       objectUrl(session.instance, "frm", forumId),
     );
     rememberForumSource(session, forumId, overview.url);
     return overview.url;
-  })();
-  pendingForumSources.set(key, task);
-  try {
-    return await task;
-  } finally {
-    pendingForumSources.delete(key);
-  }
+  });
 }
 
 function readPreview(session: Session, forumId: string, threadId: string) {
@@ -199,7 +191,7 @@ export async function getForumThreadPreview(
   forumId: string,
   threadId: string,
 ) {
-  if (!validObjectId(forumId) || !validObjectId(threadId))
+  if (!allValidObjectIds(forumId, threadId))
     throw new IliasError("Invalid discussion.", 400);
   const cached = readPreview(session, forumId, threadId);
   if (cached !== undefined) return cached;
@@ -351,7 +343,7 @@ export async function markForumThreadRead(
   forumId: string,
   threadId: string,
 ) {
-  if (!validObjectId(forumId) || !validObjectId(threadId))
+  if (!allValidObjectIds(forumId, threadId))
     throw new IliasError("Invalid discussion.", 400);
   requireLiveWrite(session, "frm", forumId);
   // Mutations always rediscover the authorized action from a fresh ILIAS page.
@@ -654,7 +646,7 @@ function moderationFields(form: { fields: [string, string][] }) {
 }
 
 function validModerationIds(forumId: string, threadId: string, postId: string) {
-  if (!validObjectId(forumId) || !validObjectId(threadId) || !validObjectId(postId))
+  if (!allValidObjectIds(forumId, threadId, postId))
     throw new IliasError("Invalid post.", 400);
 }
 

@@ -48,6 +48,7 @@ import {
   LayoutDashboard,
   Search,
   Settings2,
+  type LucideIcon,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -320,47 +321,26 @@ export function WorkspaceView({
                       aria-current="page"
                       className="flex min-w-0 items-center gap-3"
                     >
-                      {view === "home" ? (
-                        <Home
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "saved" ? (
-                        <Bookmark
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "settings" ? (
-                        <Settings2
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "calendar" ? (
-                        <CalendarDays
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "mail" ? (
-                        <Mail
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "grades" ? (
-                        <Award
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : view === "object" ? (
-                        <BookOpen
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <GraduationCap
-                          className="size-3.5 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      )}
+                      {(() => {
+                        const FallbackIcon: LucideIcon =
+                          (
+                            {
+                              home: Home,
+                              saved: Bookmark,
+                              settings: Settings2,
+                              calendar: CalendarDays,
+                              mail: Mail,
+                              grades: Award,
+                              object: BookOpen,
+                            } as Partial<Record<WorkspaceViewName, LucideIcon>>
+                          )[view] ?? GraduationCap;
+                        return (
+                          <FallbackIcon
+                            className="size-3.5 shrink-0 text-muted-foreground"
+                            aria-hidden="true"
+                          />
+                        );
+                      })()}
                       <span className="truncate text-sm font-medium">
                         {crumbFor(view, data.page.title)}
                       </span>

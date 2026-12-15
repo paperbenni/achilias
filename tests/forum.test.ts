@@ -9,6 +9,7 @@ import {
 import {
   forumViewUrl,
   fetchForum,
+  getForumAttachmentDownload,
   getForumThreadPreview,
   markForumPostRead,
 } from "../src/lib/ilias/forum";
@@ -297,4 +298,71 @@ test("links written inside a post cannot impersonate ILIAS action controls", () 
   expect(thread.posts[0].replyUrl).toBeUndefined();
   expect(thread.posts[0].markReadUrl).toBeUndefined();
   expect(thread.posts[0].unread).toBe(false);
+});
+
+async function attachmentUpstream() {
+  const calls: string[] = [];
+  upstreamTransport.fetch = mock(async (input: Parameters<typeof fetch>[0]) => {
+    const target = String(input);
+    calls.push(target);
+    if (target.includes("goto.php"))
+      return new Response(null, { status: 302, headers: { location: url } });
+    const html = await fixture(
+      target.includes("cmd=viewThread") ? "forum-thread" : "forum",
+    );
+    return new Response(html, { headers: { "content-type": "text/html" } });
+  }) as unknown as typeof fetch;
+  return calls;
+}
+const attachmentSession = () => ({
+  id: "22222222-2222-2222-2222-222222222222",
+  instance: FREIBURG,
+  status: "pending" as const,
+  createdAt: Date.now(),
+});
+
+test("attachment download rediscovers the file URL from a fresh thread fetch", async () => {
+  await attachmentUpstream();
+  const attachment = await getForumAttachmentDownload(
+    attachmentSession(),
+    "402",
+    "901",
+    "1001",
+    0,
+    0,
+    "conversation",
+    "notes.pdf",
+  );
+  expect(attachment.title).toBe("notes.pdf");
+  expect(new URL(attachment.url).searchParams.get("file")).toBe("abcdef");
+});
+
+test("attachment download rejects unknown posts, indexes, and stale titles", async () => {
+  await attachmentUpstream();
+  await expect(
+    getForumAttachmentDownload(attachmentSession(), "402", "901", "9999", 0),
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    getForumAttachmentDownload(attachmentSession(), "402", "901", "1001", 5),
+  ).rejects.toMatchObject({ status: 404 });
+  await expect(
+    getForumAttachmentDownload(
+      attachmentSession(),
+      "402",
+      "901",
+      "1001",
+      0,
+      0,
+      "conversation",
+      "other.pdf",
+    ),
+  ).rejects.toMatchObject({ status: 409 });
+});
+
+test("attachment download validates ids before any upstream request", async () => {
+  const calls = await attachmentUpstream();
+  await expect(
+    getForumAttachmentDownload(attachmentSession(), "402", "901", "1001", -1),
+  ).rejects.toMatchObject({ status: 400 });
+  expect(calls).toEqual([]);
 });

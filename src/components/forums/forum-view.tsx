@@ -80,7 +80,6 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { createPost, toggleForumSubscription } from "@/app/actions/forums";
 import type { ForumPost } from "@/lib/ilias/forum-types";
-import { OriginalLink } from "@/components/navigation/original-link";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { ForumTopicPreview } from "./forum-topic-preview";
 import { useBrowserStore } from "@/hooks/use-browser-store";
@@ -1077,16 +1076,27 @@ export function ForumView({ state }: { state: ForumState }) {
                           {post.attachments.length > 0 && (
                             <div className="flex flex-wrap gap-2">
                               {post.attachments.map((attachment, i) => (
-                                <OriginalLink
-                                  compact
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  className="h-auto max-w-full whitespace-normal py-2 text-left"
+                                  asChild
                                   key={i}
-                                  href={
-                                    demo ? workspace.instance : attachment.url
-                                  }
                                 >
-                                  <Paperclip data-icon="inline-start" />
-                                  {attachment.title}
-                                </OriginalLink>
+                                  <a
+                                    href={
+                                      demo
+                                        ? workspace.instance
+                                        : `/api/forums/${forumId}/threads/${threadId}/attachments?post=${post.id}&index=${i}&page=${state.page}&order=${order}${attachment.title ? `&title=${encodeURIComponent(attachment.title)}` : ""}`
+                                    }
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    download
+                                  >
+                                    <Paperclip data-icon="inline-start" />
+                                    {attachment.title}
+                                  </a>
+                                </Button>
                               ))}
                             </div>
                           )}
@@ -1220,8 +1230,8 @@ export function ForumView({ state }: { state: ForumState }) {
                   <CardTitle>Posting and unread status</CardTitle>
                   <CardDescription>
                     Replies and new topics can be posted here when ILIAS
-                    offers the form; subscriptions, attachments, and embedded
-                    media use ILIAS.
+                    offers the form; subscriptions toggle here and
+                    attachments download through Achilias.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -1241,9 +1251,9 @@ export function ForumView({ state }: { state: ForumState }) {
           <Info />
           <AlertTitle>Actions available in ILIAS</AlertTitle>
           <AlertDescription>
-            Subscriptions, moderation, and attachments use the original
-            forum. Replies and new topics post here when ILIAS offers their
-            form and read-only mode is off.
+            Moderation and uploading attachments use the original forum.
+            Replies and new topics post here when ILIAS offers their form
+            and read-only mode is off; subscriptions toggle here too.
           </AlertDescription>
         </Alert>
       )}

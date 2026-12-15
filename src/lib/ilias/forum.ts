@@ -530,3 +530,52 @@ export async function createForumPost(
     ),
   };
 }
+/**
+ * Rediscover one post attachment for download. The attachment is located by
+ * post id + index + expected title on a freshly fetched thread page, so the
+ * browser never supplies an upstream URL itself; a changed attachment list
+ * (different title at that index) is rejected instead of downloading the
+ * wrong file.
+ */
+export async function getForumAttachmentDownload(
+  session: Session,
+  forumId: string,
+  threadId: string,
+  postId: string,
+  index: number,
+  page = 0,
+  order: ForumOrder = "conversation",
+  expectedTitle?: string,
+) {
+  if (
+    !validObjectId(forumId) ||
+    !validObjectId(threadId) ||
+    !validObjectId(postId) ||
+    !Number.isInteger(index) ||
+    index < 0 ||
+    index > 999 ||
+    !Number.isInteger(page) ||
+    page < 0 ||
+    page > 99999
+  )
+    throw new IliasError("Invalid attachment.", 400);
+  const { thread } = await fetchForum(session, forumId, threadId, page, order);
+  const post = thread?.posts.find((candidate) => candidate.id === postId);
+  if (!post)
+    throw new IliasError(
+      "ILIAS has not offered this post on the loaded page.",
+      404,
+    );
+  const attachment = post.attachments[index];
+  if (!attachment)
+    throw new IliasError(
+      "ILIAS no longer offers this attachment. Refresh the discussion.",
+      404,
+    );
+  if (expectedTitle !== undefined && attachment.title !== expectedTitle)
+    throw new IliasError(
+      "This post's attachments changed since it was loaded. Refresh the discussion and try again.",
+      409,
+    );
+  return attachment;
+}

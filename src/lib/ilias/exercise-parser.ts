@@ -1463,10 +1463,8 @@ export function parsePeerReviewItemForm(
     if (new URL(action).searchParams.get("peer_id") !== peerId) continue;
     const command = deleteCommandControl($, form, "updatepeerreview");
     if (!command) continue;
-    if (form.find("input[type='file']").length)
-      return unsupported(
-        "This peer review includes file criteria that Achilias cannot submit safely yet. Give feedback in ILIAS.",
-      );
+    // File criteria are supported (multipart); unknown file inputs fail
+    // closed in the group loop below via badControl.
     const scopeFields = formFields($, form);
     if (!formScopeMatches(action, scopeFields)) continue;
     const fields: import("./exercise-types").PeerReviewField[] = [];
@@ -1501,6 +1499,34 @@ export function parsePeerReviewItemForm(
           value: onCount ? String(onCount) : "",
           options: optionValues.map((value) => ({ value, label: value })),
           critId,
+        });
+        return;
+      }
+      const fileInput = row.find("input[type='file'][name]").first();
+      if (fileInput.length) {
+        const fileName = fileInput.attr("name") || "";
+        if (!/^prccc_file_\d+$/.test(fileName)) {
+          badControl = true;
+          return;
+        }
+        const existingFiles = (
+          row.find(".subtitle").first().html() || ""
+        )
+          .split(/<br\s*\/?>/i)
+          .map((part) => clean(part.replace(/<[^>]+>/g, " ")))
+          .filter(Boolean)
+          .slice(0, 20);
+        const deleteField = row
+          .find(`input[type='checkbox'][name="${fileName}_delete"]`)
+          .first()
+          .attr("name");
+        fields.push({
+          name: fileName,
+          label,
+          kind: "file",
+          value: existingFiles.join(", "),
+          existingFiles,
+          ...(deleteField ? { deleteField } : {}),
         });
         return;
       }
@@ -1570,6 +1596,8 @@ export function parsePeerReviewItemForm(
     });
     // Any editable control outside the criteria groups fails closed.
     const known = new Set(fields.map((field) => field.name));
+    for (const field of fields)
+      if (field.deleteField) known.add(field.deleteField);
     const stray = form
       .find(
         "textarea[name], select[name], input[type='text'][name], input[type='checkbox'][name], input[type='radio'][name], input[type='file'][name]",

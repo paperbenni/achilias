@@ -232,6 +232,14 @@ export function demoPeerReviewData(peerId?: string) {
             })),
           },
           {
+            name: "prccc_file_31",
+            label: "Work file",
+            kind: "file" as const,
+            value: "draft-notes.pdf",
+            existingFiles: ["draft-notes.pdf"],
+            deleteField: "prccc_file_31_delete",
+          },
+          {
             name: "prccc_bool_13",
             label: "Images included",
             kind: "checkbox" as const,

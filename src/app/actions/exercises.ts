@@ -131,6 +131,8 @@ export async function savePeerReviewAction(
   peerId: string,
   values: Record<string, string>,
   connection: string,
+  files: { field: string; file: File }[] = [],
+  deletions: string[] = [],
 ) {
   try {
     if (
@@ -141,7 +143,30 @@ export async function savePeerReviewAction(
     )
       return { error: "Invalid peer-review values." };
     const session = await requireWorkspaceConnection(connection);
-    const result = await savePeerReview(session, exerciseId, unitId, peerId, values);
+    if (files.length > 10 || deletions.length > 10)
+      return { error: "Invalid peer-review upload." };
+    let totalBytes = 0;
+    const uploads = [];
+    for (const entry of files) {
+      totalBytes += entry.file.size;
+      if (entry.file.size > 64 * 1024 * 1024 || totalBytes > 64 * 1024 * 1024)
+        return { error: "Peer-review attachments are limited to 64 MiB in total." };
+      uploads.push({
+        field: entry.field,
+        name: entry.file.name,
+        type: entry.file.type || undefined,
+        data: new Uint8Array(await entry.file.arrayBuffer()),
+      });
+    }
+    const result = await savePeerReview(
+      session,
+      exerciseId,
+      unitId,
+      peerId,
+      values,
+      uploads,
+      deletions,
+    );
     revalidatePath("/", "layout");
     return { saved: result.saved };
   } catch (error) {

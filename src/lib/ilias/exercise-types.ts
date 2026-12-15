@@ -109,12 +109,16 @@ export type PeerReviewPeer = {
 export type PeerReviewField = {
   name: string;
   label: string;
-  kind: "text" | "select" | "checkbox" | "rating";
+  kind: "text" | "select" | "checkbox" | "rating" | "file";
   value: string;
   options?: { value: string; label: string }[];
   required?: boolean;
   /** Criterion id for rating fields (AJAX crit_id parameter). */
   critId?: string;
+  /** Existing file titles for file criteria. */
+  existingFiles?: string[];
+  /** Deletion checkbox name for file criteria, when offered. */
+  deleteField?: string;
 };
 export type PeerReviewRow = {
   recipient: string;

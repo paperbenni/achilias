@@ -38,7 +38,7 @@ function ratingWidget(rating: string) {
     .join("");
   return `<div class="crit_widget" data-crit-id="21"><ul class="il-rating-stars">${stars}</ul></div>`;
 }
-function itemFormHtml(state: { text: string; bool12: string; bool13: string; rating: string }, opts: { fileCriteria?: boolean } = {}) {
+function itemFormHtml(state: { text: string; bool12: string; bool13: string; rating: string; fileExisting: string[] }, opts: { fileCriteria?: boolean } = {}) {
   return `<!doctype html><html><body><a href="logout.php">Logout</a>
 <form method="post" action="ilias.php?ref_id=401&amp;cmdClass=ilExPeerReviewGUI&amp;cmdNode=7:21:77&amp;cmd=updatePeerReview&amp;ass_id=501&amp;peer_id=9002">
 <input type="hidden" name="csrf_token" value="peer-token">
@@ -47,7 +47,7 @@ function itemFormHtml(state: { text: string; bool12: string; bool13: string; rat
 <div class="form-group row"><label class="control-label" for="prccc_bool_12">Requirements met</label><div class="col-sm-8"><select id="prccc_bool_12" name="prccc_bool_12"><option value="">Please select</option><option value="1"${state.bool12 === "1" ? " selected" : ""}>Yes</option><option value="-1"${state.bool12 === "-1" ? " selected" : ""}>No</option></select></div></div>
 <div class="form-group row"><label class="control-label">Images included</label><div class="col-sm-8"><input type="checkbox" name="prccc_bool_13" value="1"${state.bool13 === "1" ? " checked" : ""}></div></div>
 <div class="form-group row"><label class="control-label">Overall impression</label><div class="col-sm-8">${ratingWidget(state.rating)}</div></div>
-${opts.fileCriteria ? '<div class="form-group row"><label class="control-label">Work file</label><div class="col-sm-8"><input type="file" name="prccc_file_31"></div></div>' : ""}
+${opts.fileCriteria ? `<div class="form-group row"><label class="control-label">Work file</label><div class="col-sm-8">${state.fileExisting.length ? `<div style="margin-bottom:3px"><span class="subtitle">${state.fileExisting.join("<br />")}</span></div>` : ""}<input type="file" name="prccc_file_31">${state.fileExisting.length ? '<input type="checkbox" name="prccc_file_31_delete" value="1"> <label>Delete existing file</label>' : ""}</div></div>` : ""}
 <button type="submit" name="cmd[updatePeerReview]" value="Save">Save</button>
 </form></body></html>`;
 }
@@ -66,7 +66,9 @@ async function peerUpstream(
       bool12: "1",
       bool13: "1",
       rating: "3",
+      fileExisting: ["draft-notes.pdf"],
     },
+    lastUpload: null as { name: string; deleteFlag: boolean } | null,
     ajaxPosts: [] as URLSearchParams[],
   };
   upstreamTransport.fetch = mock(
@@ -94,17 +96,47 @@ async function peerUpstream(
         }
         if (cmd !== "updatepeerreview")
           throw new Error(`Unexpected POST ${target.href}`);
-        const body = new URLSearchParams(
-          typeof init.body === "string" ? init.body : "",
-        );
-        state.posts.push(body);
+        const rawBody = init.body as FormData | string;
+        const isFormData = rawBody instanceof FormData;
+        const textOf = (name: string) =>
+          isFormData
+            ? String((rawBody as FormData).get(name) || "")
+            : new URLSearchParams(String(rawBody || "")).get(name) || "";
+        const hasField = (name: string) =>
+          isFormData
+            ? (rawBody as FormData).has(name)
+            : new URLSearchParams(String(rawBody || "")).has(name);
+        const fileEntry = isFormData
+          ? ((rawBody as FormData).get("prccc_file_31") as File | null)
+          : null;
+        const deleteFlag = textOf("prccc_file_31_delete") === "1";
+        const captured = new URLSearchParams();
+        if (isFormData) {
+          for (const [k, v] of (rawBody as FormData).entries())
+            if (typeof v === "string") captured.append(k, v);
+        } else {
+          for (const [k, v] of new URLSearchParams(String(rawBody || "")))
+            captured.append(k, v);
+        }
+        state.posts.push(captured);
+        if (fileEntry || deleteFlag)
+          state.lastUpload = {
+            name: fileEntry?.name || "",
+            deleteFlag,
+          };
         if (opts.persist !== false) {
           state.values = {
             ...state.values,
-            text: body.get("prccc_text_11") || "",
-            bool12: body.get("prccc_bool_12") || "",
-            bool13: body.has("prccc_bool_13") ? "1" : "",
+            text: textOf("prccc_text_11"),
+            bool12: textOf("prccc_bool_12"),
+            bool13: hasField("prccc_bool_13") ? "1" : "",
           };
+          if (deleteFlag) state.values.fileExisting = [];
+          if (fileEntry?.name)
+            state.values.fileExisting = [
+              ...state.values.fileExisting,
+              fileEntry.name,
+            ];
         }
         return new Response(null, {
           status: 302,
@@ -161,7 +193,7 @@ test("item form parser recognises text, select, and checkbox criteria", async ()
     ["prccc_bool_13", "checkbox", "1"],
   ]);
   const withRating = parsePeerReviewItemForm(
-    itemFormHtml({ text: "t", bool12: "1", bool13: "", rating: "4" }) +
+    itemFormHtml({ text: "t", bool12: "1", bool13: "", rating: "4", fileExisting: [] }) +
       `<script>il.ExcPeerReview.setAjax('ilias.php?ref_id=401&cmdClass=ilExPeerReviewGUI&cmdNode=7:21:77&cmd=updateCritAjax&cmdMode=asynch&ass_id=501');</script>`,
     itemUrl,
     "401",
@@ -205,13 +237,51 @@ test("rating criteria save via the recognised AJAX endpoint before the form", as
   expect(server.posts[0].has("prccc_rating_21")).toBe(false);
 });
 
-test("file criteria fail closed before any posting", async () => {
+test("file criteria upload via multipart and verify the new file", async () => {
+  const server = await peerUpstream({ rating: true });
+  const result = await savePeerReview(
+    session(),
+    "401",
+    "501",
+    "9002",
+    { prccc_text_11: "With attachment." },
+    [
+      {
+        field: "prccc_file_31",
+        name: "final-notes.pdf",
+        type: "application/pdf",
+        data: new Uint8Array([37, 80, 68, 70]),
+      },
+    ],
+  );
+  expect(result.saved).toBe(true);
+  expect(server.lastUpload).toEqual({ name: "final-notes.pdf", deleteFlag: false });
+  expect(server.posts[0].get("prccc_text_11")).toBe("With attachment.");
+});
+
+test("deleting the existing peer file verifies it is gone", async () => {
+  const server = await peerUpstream({ rating: true });
+  const result = await savePeerReview(
+    session(),
+    "401",
+    "501",
+    "9002",
+    {},
+    [],
+    ["prccc_file_31"],
+  );
+  expect(result.saved).toBe(true);
+  expect(server.lastUpload).toEqual({ name: "", deleteFlag: true });
+});
+
+test("unknown file field is rejected before posting", async () => {
   const server = await peerUpstream({ rating: true });
   await expect(
-    savePeerReview(session(), "401", "501", "9002", { prccc_text_11: "x" }),
-  ).rejects.toThrow(/file criteria/);
+    savePeerReview(session(), "401", "501", "9002", {}, [
+      { field: "prccc_file_99", name: "x.pdf", data: new Uint8Array([1]) },
+    ]),
+  ).rejects.toThrow(/Unknown peer-review file field/);
   expect(server.posts).toEqual([]);
-  expect(server.ajaxPosts).toEqual([]);
 });
 
 test("unpersisted values are reported unconfirmed with exactly one POST", async () => {

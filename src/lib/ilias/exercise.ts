@@ -1697,6 +1697,8 @@ function peerReviewSubmittedFields(
       if (submitted === "1") params.set(field.name, "1");
       else if (submitted !== "")
         throw new IliasError("Invalid checkbox value.", 400);
+    } else if (field.kind === "file") {
+      // File criteria travel as multipart parts (phase 2 in savePeerReview).
     } else if (field.kind === "rating") {
       // Ratings save via per-criterion AJAX (phase 1 in savePeerReview);
       // the form POST itself ignores them in ILIAS.
@@ -1718,12 +1720,23 @@ function peerReviewSubmittedFields(
  * guessed here). Verified by re-reading the item form and comparing every
  * criterion value; never retried.
  */
+const MAX_PEER_REVIEW_UPLOAD_BYTES = 64 * 1024 * 1024;
+
+export type PeerReviewFileUpload = {
+  field: string;
+  name: string;
+  type?: string;
+  data: Uint8Array;
+};
+
 export async function savePeerReview(
   session: Session,
   exerciseId: string,
   unitId: string,
   peerId: string,
   values: Record<string, string>,
+  files: PeerReviewFileUpload[] = [],
+  deletions: string[] = [],
 ) {
   validIds(exerciseId, unitId, peerId);
   requireLiveWrite(session, "exc", exerciseId);
@@ -1761,7 +1774,70 @@ export async function savePeerReview(
       );
     }
   }
-  await postForm(session, parsed.form, fields);
+  const fileFields = parsed.fields.filter((field) => field.kind === "file");
+  const fileByField = new Map<string, PeerReviewFileUpload>();
+  let totalFileBytes = 0;
+  for (const upload of files) {
+    const known = fileFields.find((field) => field.name === upload.field);
+    if (!known)
+      throw new IliasError("Unknown peer-review file field.", 400);
+    const name = upload.name.trim();
+    if (
+      !name ||
+      name.length > 255 ||
+      /[\\/\x00-\x1f\x7f]/.test(name) ||
+      upload.data.byteLength === 0
+    )
+      throw new IliasError("One of the selected files is empty or has an unsafe name.", 400);
+    totalFileBytes += upload.data.byteLength;
+    if (totalFileBytes > MAX_PEER_REVIEW_UPLOAD_BYTES)
+      throw new IliasError("Peer-review attachments are limited to 64 MiB in total.", 413);
+    fileByField.set(upload.field, upload);
+  }
+  for (const fieldName of deletions) {
+    const known = fileFields.find(
+      (field) => field.name === fieldName && field.deleteField,
+    );
+    if (!known)
+      throw new IliasError("Unknown peer-review file deletion.", 400);
+  }
+  if (fileFields.length) {
+    const formData = new FormData();
+    for (const [name, value] of fields) formData.append(name, value);
+    for (const field of fileFields) {
+      const upload = fileByField.get(field.name);
+      if (upload)
+        formData.append(
+          field.name,
+          new Blob([upload.data as BlobPart], {
+            type: upload.type || "application/octet-stream",
+          }),
+          upload.name.trim(),
+        );
+      else formData.append(field.name, new File([], ""));
+      if (field.deleteField && deletions.includes(field.name))
+        formData.append(field.deleteField, "1");
+    }
+    const { response } = await fetchUpstream(session, parsed.form.action, {
+      multipart: formData,
+      allowEmptyMultipart: true,
+      timeoutMs: 180_000,
+      writeKind: "exc",
+      writeId: exerciseId,
+    });
+    const html = await readUpstreamText(response);
+    const $ = load(html);
+    if (
+      $('.ilFormAlert, .alert-danger, .ilFailureMessage, [aria-invalid="true"]')
+        .length
+    )
+      throw new IliasError(
+        "ILIAS did not accept this peer review. Check the original form for validation details.",
+        422,
+      );
+  } else {
+    await postForm(session, parsed.form, fields);
+  }
   const after = await fetchPeerReviewItem(session, exerciseId, unitId, peerId);
   const matches = (current: string, submitted: string) =>
     current === submitted;
@@ -1779,6 +1855,18 @@ export async function savePeerReview(
               ? "1"
               : ""
             : rawSubmitted;
+      if (field.kind === "file") {
+        const upload = fileByField.get(field.name);
+        const expectedExisting = [
+          ...(deletions.includes(field.name) ? [] : (field.existingFiles || [])),
+          ...(upload ? [upload.name.trim()] : []),
+        ].sort();
+        const actualExisting = [...(now.existingFiles || [])].sort();
+        return (
+          actualExisting.length === expectedExisting.length &&
+          actualExisting.every((name, i) => name === expectedExisting[i])
+        );
+      }
       return matches(now.value, submitted);
     });
   if (!verified)

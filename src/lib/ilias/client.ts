@@ -57,11 +57,14 @@ function isReadOnlySearchAction(action: URL) {
 }
 /** Hard cap for one multipart upload call (all file parts together). */
 export const MAX_MULTIPART_BYTES = 64 * 1024 * 1024;
-function validateMultipart(formData: FormData) {
+function validateMultipart(formData: FormData, allowEmpty = false) {
   let total = 0;
   for (const value of formData.values()) {
     if (typeof value === "string") continue;
     const file = value as unknown as { size: number; name?: string };
+    // An empty-filename part is the browser's no-file sentinel for an
+    // untouched file input (PHP UPLOAD_ERR_NO_FILE); allow it through.
+    if (file.name === "") continue;
     if (file.size === 0)
       throw new IliasError("One of the selected files is empty.", 400);
     total += file.size;
@@ -82,7 +85,7 @@ function validateMultipart(formData: FormData) {
         400,
       );
   }
-  if (total === 0)
+  if (total === 0 && !allowEmpty)
     throw new IliasError("No file was selected for upload.", 400);
 }
 export async function fetchUpstream(
@@ -99,12 +102,15 @@ export async function fetchUpstream(
     writeId?: string;
     /** Bounded per-request timeout (multipart uploads default higher). */
     timeoutMs?: number;
+    /** Allow a multipart form post whose file parts are all empty sentinels
+     * (e.g. deleting an existing file without uploading a replacement). */
+    allowEmptyMultipart?: boolean;
   } = {},
 ) {
   if (options.form && options.multipart)
     throw new IliasError("Invalid upload request.", 400);
   if (options.multipart) {
-    validateMultipart(options.multipart);
+    validateMultipart(options.multipart, options.allowEmptyMultipart);
     const action = upstreamUrl(session.instance, target);
     const id = action.searchParams.get("ref_id") || options.writeId || "";
     requireLiveWrite(session, options.writeKind ?? "exc", id);

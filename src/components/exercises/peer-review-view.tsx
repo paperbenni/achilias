@@ -16,6 +16,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -40,6 +41,8 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
     Object.fromEntries((state.form?.fields || []).map((f) => [f.name, f.value])),
   );
   const [saving, setSaving] = useState(false);
+  const [fileSelections, setFileSelections] = useState<Record<string, File | null>>({});
+  const [deleteExisting, setDeleteExisting] = useState<Record<string, boolean>>({});
   const [savedNote, setSavedNote] = useState("");
 
   const peerHref = (peerId: string) =>
@@ -61,6 +64,12 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
         state.peerId,
         values,
         connection,
+        Object.entries(fileSelections).flatMap(([field, file]) =>
+          file ? [{ field, file }] : [],
+        ),
+        Object.entries(deleteExisting)
+          .filter(([, checked]) => checked)
+          .map(([field]) => field),
       );
       if ("error" in result && result.error) throw new Error(result.error);
       setSavedNote("Saved and verified in ILIAS.");
@@ -167,7 +176,61 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
           <CardContent className="flex flex-col gap-5">
             {state.form.fields.map((field) => (
               <div key={field.name} className="flex flex-col gap-2">
-                {field.kind === "checkbox" ? (
+                {field.kind === "file" ? (
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor={`peer-${field.name}`}>
+                      {field.label}
+                      {field.required ? " *" : ""}
+                    </Label>
+                    {field.existingFiles?.length ? (
+                      <ul className="flex flex-wrap gap-1.5" aria-label="Existing files">
+                        {field.existingFiles.map((name) => (
+                          <Badge key={name} variant="secondary">
+                            {name}
+                          </Badge>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">
+                        No file submitted for this criterion yet.
+                      </p>
+                    )}
+                    <Input
+                      id={`peer-${field.name}`}
+                      type="file"
+                      className="w-full sm:max-w-sm"
+                      disabled={!state.writeAllowed || saving}
+                      onChange={(event) =>
+                        setFileSelections((current) => ({
+                          ...current,
+                          [field.name]: event.target.files?.[0] ?? null,
+                        }))
+                      }
+                    />
+                    {fileSelections[field.name] && (
+                      <p className="text-xs text-muted-foreground">
+                        New file: {fileSelections[field.name]!.name}
+                      </p>
+                    )}
+                    {field.deleteField && field.existingFiles?.length ? (
+                      <Label className="flex items-center gap-2 text-sm font-medium">
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary"
+                          checked={deleteExisting[field.name] === true}
+                          disabled={!state.writeAllowed || saving}
+                          onChange={(event) =>
+                            setDeleteExisting((current) => ({
+                              ...current,
+                              [field.name]: event.target.checked,
+                            }))
+                          }
+                        />
+                        Delete existing file(s)
+                      </Label>
+                    ) : null}
+                  </div>
+                ) : field.kind === "checkbox" ? (
                   <Label className="flex items-center gap-2 text-sm font-medium">
                     <input
                       type="checkbox"

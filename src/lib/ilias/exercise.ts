@@ -85,11 +85,7 @@ export async function fetchExercise(
   details = true,
 ) {
   validIds(exerciseId, ...(unitId ? [unitId] : []));
-  const root = await fetchAuthenticatedHtml(
-    session,
-    objectUrl(session.instance, "exc", exerciseId),
-  );
-  const controls = exerciseControls(root.html, root.url, exerciseId);
+  const { root, controls } = await fetchExerciseRoot(session, exerciseId);
   // The editor catalog and the members page both hang off the exercise root,
   // so load them together instead of paying two ILIAS round trips in series.
   const catalogRequest =
@@ -693,18 +689,51 @@ async function fetchOwnTeam(
     };
   return undefined;
 }
+
+async function fetchExerciseRoot(session: Session, exerciseId: string) {
+  const root = await fetchAuthenticatedHtml(
+    session,
+    objectUrl(session.instance, "exc", exerciseId),
+  );
+  return { root, controls: exerciseControls(root.html, root.url, exerciseId) };
+}
+
+/** Root -> assignment presentation -> parsed presentation properties. */
+async function loadOwnPresentation(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  rootPage?: { html: string; url: string },
+) {
+  const root = rootPage ?? (await fetchExerciseRoot(session, exerciseId)).root;
+  const presentationUrl = findOwnPresentationUrl(
+    root.html,
+    root.url,
+    exerciseId,
+    unitId,
+  );
+  if (!presentationUrl) return { root, presentation: null, parsed: null };
+  const presentation = await fetchAuthenticatedHtml(session, presentationUrl);
+  return {
+    root,
+    presentation,
+    parsed: parseOwnPresentation(
+      presentation.html,
+      presentation.url,
+      exerciseId,
+      unitId,
+    ),
+  };
+}
+
 async function discoverOwnSubmissionInternal(
   session: Session,
   exerciseId: string,
   unitId: string,
   root?: { html: string; url: string },
 ): Promise<OwnDiscovery> {
-  const rootPage =
-    root ??
-    (await fetchAuthenticatedHtml(
-      session,
-      objectUrl(session.instance, "exc", exerciseId),
-    ));
+  const { root: rootPage, presentation, parsed: parsedPresentation } =
+    await loadOwnPresentation(session, exerciseId, unitId, root);
   const unrecognized: OwnDiscovery = {
     panel: {
       recognized: false,
@@ -714,23 +743,7 @@ async function discoverOwnSubmissionInternal(
       sourceUrl: rootPage.url,
     },
   };
-  const presentationUrl = findOwnPresentationUrl(
-    rootPage.html,
-    rootPage.url,
-    exerciseId,
-    unitId,
-  );
-  if (!presentationUrl) return unrecognized;
-  const presentation = await fetchAuthenticatedHtml(
-    session,
-    presentationUrl,
-  );
-  const parsedPresentation = parseOwnPresentation(
-    presentation.html,
-    presentation.url,
-    exerciseId,
-    unitId,
-  );
+  if (!presentation || !parsedPresentation) return unrecognized;
   if (parsedPresentation.submissionUrl) {
     const screen = await fetchAuthenticatedHtml(
       session,
@@ -1412,11 +1425,7 @@ async function fetchUnitCatalog(
   session: Session,
   exerciseId: string,
 ) {
-  const root = await fetchAuthenticatedHtml(
-    session,
-    objectUrl(session.instance, "exc", exerciseId),
-  );
-  const controls = exerciseControls(root.html, root.url, exerciseId);
+  const { controls } = await fetchExerciseRoot(session, exerciseId);
   if (!controls.editorUrl)
     throw new IliasError(
       "ILIAS has not offered the exercise editor to your account.",
@@ -1521,11 +1530,7 @@ export async function requestBulkSubmissionDownload(
 ) {
   validIds(exerciseId, unitId);
   requireLiveWrite(session, "exc", exerciseId);
-  const root = await fetchAuthenticatedHtml(
-    session,
-    objectUrl(session.instance, "exc", exerciseId),
-  );
-  const controls = exerciseControls(root.html, root.url, exerciseId);
+  const { controls } = await fetchExerciseRoot(session, exerciseId);
   if (!controls.membersUrl)
     throw new IliasError(
       "ILIAS has not offered a submissions overview to your account.",
@@ -1573,28 +1578,13 @@ async function discoverPeerReviewPanel(
   session: Session,
   exerciseId: string,
   unitId: string,
-  rootPage?: { html: string; url: string },
 ): Promise<PeerReviewDiscovery | null> {
-  const root =
-    rootPage ??
-    (await fetchAuthenticatedHtml(
-      session,
-      objectUrl(session.instance, "exc", exerciseId),
-    ));
-  const presentationUrl = findOwnPresentationUrl(
-    root.html,
-    root.url,
+  const { presentation, parsed } = await loadOwnPresentation(
+    session,
     exerciseId,
     unitId,
   );
-  if (!presentationUrl) return null;
-  const presentation = await fetchAuthenticatedHtml(session, presentationUrl);
-  const parsed = parseOwnPresentation(
-    presentation.html,
-    presentation.url,
-    exerciseId,
-    unitId,
-  );
+  if (!presentation || !parsed) return null;
   const giveUrl = parsed.peerReview?.giveUrl;
   if (!giveUrl) return null;
   const panel = await fetchAuthenticatedHtml(session, giveUrl);
@@ -1924,28 +1914,16 @@ async function fetchTeamChangeContext(
   exerciseId: string,
   unitId: string,
 ) {
-  const root = await fetchAuthenticatedHtml(
+  const { presentation, parsed } = await loadOwnPresentation(
     session,
-    objectUrl(session.instance, "exc", exerciseId),
-  );
-  const presentationUrl = findOwnPresentationUrl(
-    root.html,
-    root.url,
     exerciseId,
     unitId,
   );
-  if (!presentationUrl)
+  if (!presentation || !parsed)
     throw new IliasError(
       "ILIAS has not offered a submission panel for this exercise unit.",
       403,
     );
-  const presentation = await fetchAuthenticatedHtml(session, presentationUrl);
-  const parsed = parseOwnPresentation(
-    presentation.html,
-    presentation.url,
-    exerciseId,
-    unitId,
-  );
   return { presentation, parsed };
 }
 

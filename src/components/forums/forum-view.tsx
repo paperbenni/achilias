@@ -93,6 +93,7 @@ import {
 } from "@/app/actions/forums";
 import type { ForumPost } from "@/lib/ilias/forum-types";
 import { RefreshButton } from "@/components/navigation/refresh-button";
+import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import { ForumTopicPreview } from "./forum-topic-preview";
 import { useBrowserStore } from "@/hooks/use-browser-store";
 import { parentCrumb, workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
@@ -1466,94 +1467,78 @@ export function ForumView({ state }: { state: ForumState }) {
           </AlertDescription>
         </Alert>
       )}
-      <Dialog
+      <ConfirmActionDialog
         open={moderationTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !moderationBusy) setModerationTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>
-              {moderationTarget?.kind === "delete"
-                ? "Delete this post?"
-                : moderationTarget?.kind === "censor"
-                  ? "Censor this post?"
-                  : moderationTarget?.kind === "revoke"
-                    ? "Revoke censorship?"
-                    : "Activate this post?"}
-            </DialogTitle>
-            <DialogDescription>
-              {moderationTarget?.kind === "delete"
+        busy={moderationBusy}
+        onClose={() => setModerationTarget(null)}
+        onConfirm={() => void confirmModeration()}
+        confirmVariant={
+          moderationTarget?.kind === "delete" ||
+          moderationTarget?.kind === "censor"
+            ? "destructive"
+            : "default"
+        }
+        confirmIcon={
+          moderationTarget?.kind === "delete" ? (
+            <Trash2 data-icon="inline-start" />
+          ) : moderationTarget?.kind === "censor" ? (
+            <EyeOff data-icon="inline-start" />
+          ) : moderationTarget?.kind === "revoke" ? (
+            <Eye data-icon="inline-start" />
+          ) : (
+            <Check data-icon="inline-start" />
+          )
+        }
+        confirmLabel={
+          moderationTarget?.kind === "delete"
+            ? "Delete post"
+            : moderationTarget?.kind === "censor"
+              ? "Censor post"
+              : moderationTarget?.kind === "revoke"
+                ? "Revoke censorship"
+                : "Activate post"
+        }
+        title={
+          moderationTarget?.kind === "delete"
+            ? "Delete this post?"
+            : moderationTarget?.kind === "censor"
+              ? "Censor this post?"
+              : moderationTarget?.kind === "revoke"
+                ? "Revoke censorship?"
+                : "Activate this post?"
+        }
+        description={
+          moderationTarget?.kind === "delete"
+            ? demo
+              ? "This removes the post (including any responses) from this demo thread locally."
+              : "This permanently deletes the post including any responses in ILIAS. This cannot be undone."
+            : moderationTarget?.kind === "censor"
+              ? demo
+                ? "This hides the post behind a censorship notice in this demo."
+                : "This hides the post content behind a censorship notice in ILIAS. ILIAS may notify forum watchers."
+              : moderationTarget?.kind === "revoke"
                 ? demo
-                  ? "This removes the post (including any responses) from this demo thread locally."
-                  : "This permanently deletes the post including any responses in ILIAS. This cannot be undone."
-                : moderationTarget?.kind === "censor"
-                  ? demo
-                    ? "This hides the post behind a censorship notice in this demo."
-                    : "This hides the post content behind a censorship notice in ILIAS. ILIAS may notify forum watchers."
-                  : moderationTarget?.kind === "revoke"
-                    ? demo
-                      ? "This restores the post in this demo."
-                      : "This publishes the post content again in ILIAS. ILIAS may notify forum watchers."
-                    : demo
-                      ? "This activates the post in this demo only."
-                      : "This publishes the post in ILIAS, visible to forum readers."}
-            </DialogDescription>
-          </DialogHeader>
-          {moderationTarget?.kind === "censor" && (
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="censor-comment">Censorship comment</Label>
-              <Textarea
-                id="censor-comment"
-                value={censorComment}
-                onChange={(event) => setCensorComment(event.target.value)}
-                rows={4}
-                maxLength={5000}
-                placeholder="Why is this post being censored? (shown with the notice)"
-              />
-            </div>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setModerationTarget(null)}
-              disabled={moderationBusy}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant={
-                moderationTarget?.kind === "delete" ||
-                moderationTarget?.kind === "censor"
-                  ? "destructive"
-                  : "default"
-              }
-              onClick={confirmModeration}
-              disabled={moderationBusy}
-            >
-              {moderationBusy ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              ) : moderationTarget?.kind === "delete" ? (
-                <Trash2 data-icon="inline-start" />
-              ) : moderationTarget?.kind === "censor" ? (
-                <EyeOff data-icon="inline-start" />
-              ) : moderationTarget?.kind === "revoke" ? (
-                <Eye data-icon="inline-start" />
-              ) : (
-                <Check data-icon="inline-start" />
-              )}
-              {moderationTarget?.kind === "delete"
-                ? "Delete post"
-                : moderationTarget?.kind === "censor"
-                  ? "Censor post"
-                  : moderationTarget?.kind === "revoke"
-                    ? "Revoke censorship"
-                    : "Activate post"}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+                  ? "This restores the post in this demo."
+                  : "This publishes the post content again in ILIAS. ILIAS may notify forum watchers."
+                : demo
+                  ? "This activates the post in this demo only."
+                  : "This publishes the post in ILIAS, visible to forum readers."
+        }
+      >
+        {moderationTarget?.kind === "censor" && (
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="censor-comment">Censorship comment</Label>
+            <Textarea
+              id="censor-comment"
+              value={censorComment}
+              onChange={(event) => setCensorComment(event.target.value)}
+              rows={4}
+              maxLength={5000}
+              placeholder="Why is this post being censored? (shown with the notice)"
+            />
+          </div>
+        )}
+      </ConfirmActionDialog>
       <Dialog
         open={composer !== null}
         onOpenChange={(open) => {

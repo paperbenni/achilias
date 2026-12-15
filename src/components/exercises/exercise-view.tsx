@@ -8,7 +8,6 @@ import {
   ArrowRight,
   ClipboardList,
   Download,
-  Loader2,
   MessageSquare,
   Plus,
   Search,
@@ -16,14 +15,6 @@ import {
   Users,
 } from "lucide-react";
 import { toast } from "sonner";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -90,6 +81,7 @@ import { AssessmentEditor } from "./assessment-editor";
 import { OwnSubmissionPanel } from "./own-submission-panel";
 import { FeedbackEditor } from "./feedback-editor";
 import { SubmissionDownload } from "./submission-download";
+import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import { UnitEditor } from "./unit-editor";
 const statusLabels = {
   notgraded: "Not assessed",
@@ -781,82 +773,43 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
           }}
         />
       )}
-      <Dialog
+      <ConfirmActionDialog
         open={deleteTarget !== null}
-        onOpenChange={(open) => {
-          if (!open && !deletingUnit) setDeleteTarget(null);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Delete this exercise unit?</DialogTitle>
-            <DialogDescription>
-              {deleteTarget ? units.get(deleteTarget)?.title : ""} will be
-              permanently deleted
-              {demo ? " from this demo" : " in ILIAS"}, together with all
-              submissions, submitted files, teams, marks, and feedback for
-              this unit. This cannot be undone.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setDeleteTarget(null)}
-              disabled={deletingUnit}
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="destructive"
-              onClick={confirmDeleteUnit}
-              disabled={deletingUnit}
-            >
-              {deletingUnit ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              ) : (
-                <Trash2 data-icon="inline-start" />
-              )}
-              Delete unit
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-      <Dialog
+        busy={deletingUnit}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDeleteUnit()}
+        confirmVariant="destructive"
+        confirmIcon={<Trash2 data-icon="inline-start" />}
+        confirmLabel="Delete unit"
+        title="Delete this exercise unit?"
+        description={
+          <>
+            {deleteTarget ? units.get(deleteTarget)?.title : ""} will be
+            permanently deleted
+            {demo ? " from this demo" : " in ILIAS"}, together with all
+            submissions, submitted files, teams, marks, and feedback for
+            this unit. This cannot be undone.
+          </>
+        }
+      />
+      <ConfirmActionDialog
         open={bulkOpen}
-        onOpenChange={(open) => {
-          if (!open && !bulkBusy) setBulkOpen(false);
-        }}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Request all submissions as ZIP?</DialogTitle>
-            <DialogDescription>
-              ILIAS creates a ZIP archive of all submitted files for this
-              unit in the background
-              {demo ? " (demo only — nothing is sent)" : ""}. You download it
-              afterwards from ILIAS (Notification Centre). Requesting the
-              archive does not change any submission.
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setBulkOpen(false)}
-              disabled={bulkBusy}
-            >
-              Cancel
-            </Button>
-            <Button onClick={confirmBulkDownload} disabled={bulkBusy}>
-              {bulkBusy ? (
-                <Loader2 data-icon="inline-start" className="animate-spin" />
-              ) : (
-                <Download data-icon="inline-start" />
-              )}
-              Request ZIP
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+        busy={bulkBusy}
+        onClose={() => setBulkOpen(false)}
+        onConfirm={() => void confirmBulkDownload()}
+        confirmIcon={<Download data-icon="inline-start" />}
+        confirmLabel="Request ZIP"
+        title="Request all submissions as ZIP?"
+        description={
+          <>
+            ILIAS creates a ZIP archive of all submitted files for this
+            unit in the background
+            {demo ? " (demo only — nothing is sent)" : ""}. You download it
+            afterwards from ILIAS (Notification Centre). Requesting the
+            archive does not change any submission.
+          </>
+        }
+      />
       {feedback && unitId && (
         <FeedbackEditor
           key={feedback.id}

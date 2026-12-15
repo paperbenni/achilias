@@ -25,16 +25,9 @@ import {
 } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { SubmissionDownload } from "./submission-download";
+import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import {
   addOwnTeamMemberAction,
   createOwnTeamAction,
@@ -849,115 +842,77 @@ export function OwnSubmissionPanel({
             ))}
           </ul>
         )}
-        <Dialog
+        <ConfirmActionDialog
           open={deleteTarget !== null}
-          onOpenChange={(open) => {
-            if (!open && !deleting) setDeleteTarget(null);
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>Delete this submitted file?</DialogTitle>
-              <DialogDescription>
-                {deleteTarget?.title}
-                {demo
-                  ? " This removes it from this demo submission only; nothing is sent to ILIAS."
-                  : " This removes the file from your submission in ILIAS. You can upload it again afterwards if the submission window is still open."}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setDeleteTarget(null)}
-                disabled={deleting}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant="destructive"
-                onClick={confirmDelete}
-                disabled={deleting}
-              >
-                {deleting ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : (
-                  <Trash2 data-icon="inline-start" />
-                )}
-                Delete file
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-        <Dialog
+          busy={deleting}
+          onClose={() => setDeleteTarget(null)}
+          onConfirm={() => void confirmDelete()}
+          confirmVariant="destructive"
+          confirmIcon={<Trash2 data-icon="inline-start" />}
+          confirmLabel="Delete file"
+          title="Delete this submitted file?"
+          description={
+            <>
+              {deleteTarget?.title}
+              {demo
+                ? " This removes it from this demo submission only; nothing is sent to ILIAS."
+                : " This removes the file from your submission in ILIAS. You can upload it again afterwards if the submission window is still open."}
+            </>
+          }
+        />
+        <ConfirmActionDialog
           open={teamTarget !== null}
-          onOpenChange={(open) => {
-            if (!open && !teamBusy) setTeamTarget(null);
-          }}
-        >
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>
-                {teamTarget?.kind === "add"
-                  ? `Add ${teamTarget.memberName || "member"}?`
-                  : teamTarget?.kind === "create"
-                    ? "Create a team?"
-                  : teamTarget?.kind === "remove"
-                    ? `Remove ${teamTarget.memberName || "member"}?`
-                    : "Delete this team?"}
-              </DialogTitle>
-              <DialogDescription>
-                {teamTarget?.kind === "add"
+          busy={teamBusy}
+          onClose={() => setTeamTarget(null)}
+          onConfirm={() => void confirmTeamChange()}
+          title={
+            teamTarget?.kind === "add"
+              ? `Add ${teamTarget.memberName || "member"}?`
+              : teamTarget?.kind === "create"
+                ? "Create a team?"
+                : teamTarget?.kind === "remove"
+                  ? `Remove ${teamTarget.memberName || "member"}?`
+                  : "Delete this team?"
+          }
+          description={
+            teamTarget?.kind === "add"
+              ? demo
+                ? "This adds the member to this demo team locally."
+                : `This adds ${teamTarget.login} to your team in ILIAS.`
+              : teamTarget?.kind === "create"
+                ? demo
+                  ? "This creates a team with you in this demo only."
+                  : "This creates a team for this unit with you as its first member in ILIAS."
+                : teamTarget?.kind === "remove"
                   ? demo
-                    ? "This adds the member to this demo team locally."
-                    : `This adds ${teamTarget.login} to your team in ILIAS.`
-                  : teamTarget?.kind === "create"
-                    ? demo
-                      ? "This creates a team with you in this demo only."
-                    : "This creates a team for this unit with you as its first member in ILIAS."
-                  : teamTarget?.kind === "remove"
-                    ? demo
-                      ? "This removes the member from this demo team locally."
-                      : "This removes the member in ILIAS. Their submission no longer counts for this team."
-                    : demo
-                      ? "This deletes the team in this demo only."
-                      : "This deletes the whole team in ILIAS. The team's submission stops counting for this unit."}
-              </DialogDescription>
-            </DialogHeader>
-            <DialogFooter>
-              <Button
-                variant="outline"
-                onClick={() => setTeamTarget(null)}
-                disabled={teamBusy}
-              >
-                Cancel
-              </Button>
-              <Button
-                variant={
-                  teamTarget?.kind === "create" || teamTarget?.kind === "add"
-                    ? "default"
-                    : "destructive"
-                }
-                onClick={confirmTeamChange}
-                disabled={teamBusy}
-              >
-                {teamBusy ? (
-                  <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : teamTarget?.kind === "create" || teamTarget?.kind === "add" ? (
-                  <UserPlus data-icon="inline-start" />
-                ) : (
-                  <Trash2 data-icon="inline-start" />
-                )}
-                {teamTarget?.kind === "add"
-                  ? "Add member"
-                  : teamTarget?.kind === "create"
-                    ? "Create team"
-                  : teamTarget?.kind === "remove"
-                    ? "Remove member"
-                    : "Delete team"}
-              </Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+                    ? "This removes the member from this demo team locally."
+                    : "This removes the member in ILIAS. Their submission no longer counts for this team."
+                  : demo
+                    ? "This deletes the team in this demo only."
+                    : "This deletes the whole team in ILIAS. The team's submission stops counting for this unit."
+          }
+          confirmVariant={
+            teamTarget?.kind === "create" || teamTarget?.kind === "add"
+              ? "default"
+              : "destructive"
+          }
+          confirmIcon={
+            teamTarget?.kind === "create" || teamTarget?.kind === "add" ? (
+              <UserPlus data-icon="inline-start" />
+            ) : (
+              <Trash2 data-icon="inline-start" />
+            )
+          }
+          confirmLabel={
+            teamTarget?.kind === "add"
+              ? "Add member"
+              : teamTarget?.kind === "create"
+                ? "Create team"
+                : teamTarget?.kind === "remove"
+                  ? "Remove member"
+                  : "Delete team"
+          }
+        />
       </CardContent>
       <CardFooter>
         <OriginalLink href={panel.sourceUrl}>

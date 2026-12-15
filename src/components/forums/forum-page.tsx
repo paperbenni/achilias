@@ -27,7 +27,9 @@ export async function ForumPage({
     demo &&
     (forumId !== "402" ||
       page !== 0 ||
-      (threadId && !["901", "902", "903", "904", "905"].includes(threadId)))
+      (threadId &&
+        !["901", "902", "903", "904", "905"].includes(threadId) &&
+        !/^demo-topic-\d+$/.test(threadId)))
   )
     notFound();
   const state = await getForumState(forumId, threadId, demo, page, order);

@@ -5,6 +5,7 @@ import { cleanText as clean } from "./text";
 import { readPageTitle } from "./parser";
 import { upstreamLink } from "./links";
 import { sanitizeIliasHtml } from "./html";
+import { formFields } from "./html-forms";
 export { sanitizeIliasHtml as sanitizeForumBody } from "./html";
 import type {
   ForumOverview,
@@ -315,4 +316,71 @@ export function parseForumThread(
     ),
     recognized: $("#ilFrmPostList").length > 0,
   };
+}
+
+export type ForumPostForm = {
+  /** Resolved same-instance form action. */
+  action: string;
+  /** Successful controls (without buttons), ready to extend. */
+  fields: [string, string][];
+  /** The exact submit button ILIAS expects for this flow. */
+  button: string;
+  buttonValue: string;
+};
+
+const replyButtons = ["savepost", "savetoplevelpost"];
+const topicButtons = ["addthread"];
+
+/**
+ * Recognise ILIAS' forum post form. Strict on purpose: the form must carry
+ * subject + message fields, its action must target this forum's save command
+ * (and thread/post when given), and exactly the expected submit button must
+ * exist. Anything else returns null and the caller keeps the ILIAS handoff —
+ * posting is never guessed.
+ */
+export function parseForumPostForm(
+  html: string,
+  sourceUrl: string,
+  forumId: string,
+  mode: "reply" | "topic",
+  scope: { threadId?: string; postId?: string } = {},
+): ForumPostForm | null {
+  const $ = load(html);
+  $("script, style").remove();
+  const allowed = mode === "reply" ? replyButtons : topicButtons;
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const hasSubject = form.find("input[name='subject'], textarea[name='subject']").length > 0;
+    const hasMessage = form.find("textarea[name='message'], input[name='message']").length > 0;
+    if (!hasSubject || !hasMessage) continue;
+    const actionRaw = form.attr("action") || "";
+    const action = upstreamLink(actionRaw, sourceUrl);
+    if (!action || !/\/ilias\.php$/i.test(new URL(action).pathname)) continue;
+    const params = new URL(action).searchParams;
+    const cmd = (params.get("cmd") || "").toLowerCase();
+    const buttonNode = form
+      .find("button[name], input[type='submit'][name], input[type='image'][name]")
+      .filter((_, node) =>
+        allowed.includes(($(node).attr("name") || "").toLowerCase()),
+      )
+      .first();
+    if (!buttonNode.length) continue;
+    const button = (buttonNode.attr("name") || "").toLowerCase();
+    if (cmd !== button) continue;
+    const ref = params.get("ref_id");
+    if (ref && ref !== forumId) continue;
+    if (scope.threadId) {
+      const thr = params.get("thr_pk");
+      if (thr && thr !== scope.threadId) continue;
+    }
+    if (scope.postId) {
+      const pos = params.get("pos_pk");
+      if (pos && pos !== scope.postId) continue;
+    }
+    const buttonValue =
+      buttonNode.attr("value") ??
+      (buttonNode.is("button") ? clean(buttonNode.text()) : "");
+    return { action, fields: formFields($, form), button, buttonValue };
+  }
+  return null;
 }

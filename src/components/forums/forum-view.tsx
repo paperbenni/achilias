@@ -65,6 +65,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { createPost } from "@/app/actions/forums";
+import type { ForumPost } from "@/lib/ilias/forum-types";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { ForumTopicPreview } from "./forum-topic-preview";
@@ -168,7 +181,7 @@ export function ForumView({ state }: { state: ForumState }) {
   });
   const router = useRouter();
   const [pending, startTransition] = useTransition();
-  const { forum, thread, forumId, threadId, workspace, order } = state;
+  const { forum, forumId, thread: serverThread, threadId, workspace, order } = state;
   const demo = workspace.mode === "demo";
   const parent = parentCrumb(workspaceCrumbs(workspace.page, demo));
   const [query, setQuery] = useState("");
@@ -186,12 +199,55 @@ export function ForumView({ state }: { state: ForumState }) {
     decodeIds,
     emptyIds,
   );
-  const originalPostId = thread && state.page === 0 &&
-    (order !== "newest" || (!thread.paginationDetected && thread.pages.length <= 1))
-    ? (order === "newest" ? thread.posts.at(-1)?.id : thread.posts[0]?.id)
+  const originalPostId = serverThread && state.page === 0 &&
+    (order !== "newest" || (!serverThread.paginationDetected && serverThread.pages.length <= 1))
+    ? (order === "newest" ? serverThread.posts.at(-1)?.id : serverThread.posts[0]?.id)
     : undefined;
   const [marking, setMarking] = useState(false);
   const [markingPost, setMarkingPost] = useState<string | null>(null);
+  const [composer, setComposer] = useState<
+    { mode: "reply" | "topic"; postId?: string } | null
+  >(null);
+  const [composerSubject, setComposerSubject] = useState("");
+  const [composerMessage, setComposerMessage] = useState("");
+  const [posting, setPosting] = useState(false);
+  const [localPosts, setLocalPosts] = useState<ForumPost[]>([]);
+  // Demo topics created in this tab live in session storage; the server
+  // returns an empty shell thread for them (see getForumState).
+  const [demoTopic] = useState<{ title: string; posts: ForumPost[] } | null>(() => {
+    if (!demo || !threadId?.startsWith("demo-topic-")) return null;
+    try {
+      const raw = sessionStorage.getItem(`achilias:demo-topic:${threadId}`);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { title?: unknown; posts?: unknown };
+      if (typeof parsed.title !== "string" || !Array.isArray(parsed.posts)) return null;
+      return { title: parsed.title, posts: parsed.posts as ForumPost[] };
+    } catch {
+      return null;
+    }
+  });
+  const [demoTopics] = useState<{ id: string; title: string; bodyText: string }[]>(() => {
+    if (!demo) return [];
+    try {
+      const raw = sessionStorage.getItem("achilias:demo-topics");
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed)
+        ? parsed.filter(
+            (entry): entry is { id: string; title: string; bodyText: string } =>
+              typeof entry === "object" &&
+              entry !== null &&
+              typeof (entry as { id?: unknown }).id === "string" &&
+              typeof (entry as { title?: unknown }).title === "string",
+          )
+        : [];
+    } catch {
+      return [];
+    }
+  });
+  const thread =
+    demoTopic && serverThread
+      ? { ...serverThread, title: demoTopic.title, posts: demoTopic.posts }
+      : serverThread;
   if (!forum) return null;
   const selected = forum.topics.find((topic) => topic.id === threadId);
   const isMarked = demo && !!threadId && marked.includes(threadId);
@@ -207,10 +263,27 @@ export function ForumView({ state }: { state: ForumState }) {
     if (!readHere || !topic.unread) return topic;
     return { ...topic, unread: Math.max(0, topic.unread - readHere) };
   });
-  const unreadThreads = topics.filter(
+  const allTopics = demo
+    ? [
+        ...demoTopics.map((topic) => ({
+          id: topic.id,
+          title: topic.title,
+          author: workspace.userName || "You",
+          posts: 1,
+          unread: 0,
+          lastActivity: "Just now",
+          pinned: false,
+          closed: false,
+          sourceUrl: forum.sourceUrl,
+          preview: topic.bodyText,
+        })),
+        ...topics,
+      ]
+    : topics;
+  const unreadThreads = allTopics.filter(
     (topic) => (topic.unread || 0) > 0,
   ).length;
-  const filteredTopics = topics.filter(
+  const filteredTopics = allTopics.filter(
     (topic) =>
       (tab !== "unread" || (topic.unread || 0) > 0) &&
       `${topic.title} ${topic.author}`
@@ -227,12 +300,11 @@ export function ForumView({ state }: { state: ForumState }) {
       (a, b) =>
         Number(b.pinned) - Number(a.pinned) || (b.posts || 0) - (a.posts || 0),
     );
-  const posts =
-    thread?.posts.filter((post) =>
-      `${post.title} ${post.author} ${post.text}`
-        .toLowerCase()
-        .includes(query.toLowerCase()),
-    ) || [];
+  const posts = [...(thread?.posts || []), ...localPosts].filter((post) =>
+    `${post.title} ${post.author} ${post.text}`
+      .toLowerCase()
+      .includes(query.toLowerCase()),
+  );
   const firstUnread =
     !isMarked &&
     posts.find(
@@ -312,6 +384,103 @@ export function ForumView({ state }: { state: ForumState }) {
       );
     } finally {
       setMarkingPost(null);
+    }
+  }
+
+  function openComposer(target: { mode: "reply" | "topic"; postId?: string }) {
+    setComposer(target);
+    setComposerSubject(
+      target.mode === "reply" && target.postId && thread
+        ? `Re: ${thread.posts.find((post) => post.id === target.postId)?.title || thread.title}`
+        : "",
+    );
+    setComposerMessage("");
+  }
+
+  function demoBodyHtml(text: string) {
+    const escape = (value: string) =>
+      value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    return text
+      .trim()
+      .split(/\n\s*\n/)
+      .map((paragraph) => `<p>${escape(paragraph).replace(/\n/g, "<br>")}</p>`)
+      .join("");
+  }
+
+  async function submitPost() {
+    if (!composer) return;
+    const subject = composerSubject.replace(/\s+/g, " ").trim();
+    const message = composerMessage.trim();
+    if (!subject || !message) return;
+    setPosting(true);
+    try {
+      if (demo) {
+        const parentPost = composer.postId
+          ? [...(thread?.posts || []), ...localPosts].find(
+              (post) => post.id === composer.postId,
+            )
+          : undefined;
+        const post: ForumPost = {
+          id: `demo-${Date.now()}`,
+          title: subject,
+          author: workspace.userName || "You",
+          date: "Just now",
+          body: demoBodyHtml(message),
+          text: message.replace(/\s+/g, " "),
+          depth: parentPost ? parentPost.depth + 1 : 0,
+          parentId: composer.postId,
+          unread: false,
+          moderator: false,
+          status: "",
+          attachments: [],
+          hasEmbeddedContent: false,
+          sourceUrl: "#",
+        };
+        if (composer.mode === "topic") {
+          const id = `demo-topic-${Date.now()}`;
+          try {
+            sessionStorage.setItem(
+              `achilias:demo-topic:${id}`,
+              JSON.stringify({ title: subject, posts: [post] }),
+            );
+            const list = JSON.parse(
+              sessionStorage.getItem("achilias:demo-topics") || "[]",
+            ) as unknown[];
+            list.push({ id, title: subject, bodyText: post.text });
+            sessionStorage.setItem("achilias:demo-topics", JSON.stringify(list));
+          } catch {
+            // The topic still opens for this navigation.
+          }
+          setComposer(null);
+          router.push(forumHref(forumId, true, id));
+        } else {
+          setLocalPosts((current) => [...current, post]);
+          setComposer(null);
+          toast.success("Posted in this demo");
+        }
+      } else {
+        const result = await createPost(
+          forumId,
+          composer.mode,
+          composer.mode === "reply" ? threadId : undefined,
+          composer.postId,
+          subject,
+          message,
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
+        setComposer(null);
+        toast.success(
+          "verified" in result && result.verified
+            ? "Posted in ILIAS"
+            : "Posted in ILIAS — Achilias could not verify it on the loaded page, so check ILIAS before posting again",
+        );
+        router.refresh();
+      }
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not post.");
+    } finally {
+      setPosting(false);
     }
   }
 
@@ -417,7 +586,23 @@ export function ForumView({ state }: { state: ForumState }) {
                   Mark thread read
                 </Button>
               )}
-              {thread.replyUrl && (
+              {thread.replyUrl && state.writeAllowed ? (
+                <>
+                  <Button onClick={() => openComposer({ mode: "reply" })}>
+                    <Reply data-icon="inline-start" />
+                    Reply
+                  </Button>
+                  <Button variant="ghost" size="icon" asChild aria-label="Reply in ILIAS instead">
+                    <a
+                      href={demo ? workspace.instance : thread.replyUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      <ArrowUpRight />
+                    </a>
+                  </Button>
+                </>
+              ) : thread.replyUrl ? (
                 <Button asChild>
                   <a
                     href={demo ? workspace.instance : thread.replyUrl}
@@ -429,23 +614,37 @@ export function ForumView({ state }: { state: ForumState }) {
                     <ArrowUpRight data-icon="inline-end" />
                   </a>
                 </Button>
-              )}
+              ) : null}
             </>
-          ) : (
-            forum.createUrl && (
-              <Button asChild>
+          ) : forum.createUrl && state.writeAllowed ? (
+            <>
+              <Button onClick={() => openComposer({ mode: "topic" })}>
+                <Plus data-icon="inline-start" />
+                New topic
+              </Button>
+              <Button variant="ghost" size="icon" asChild aria-label="New topic in ILIAS instead">
                 <a
                   href={demo ? workspace.instance : forum.createUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
-                  <Plus data-icon="inline-start" />
-                  New topic in ILIAS
-                  <ArrowUpRight data-icon="inline-end" />
+                  <ArrowUpRight />
                 </a>
               </Button>
-            )
-          )}
+            </>
+          ) : forum.createUrl ? (
+            <Button asChild>
+              <a
+                href={demo ? workspace.instance : forum.createUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                <Plus data-icon="inline-start" />
+                New topic in ILIAS
+                <ArrowUpRight data-icon="inline-end" />
+              </a>
+            </Button>
+          ) : null}
         </div>
       </div>
       {workspace.page.notices.map((notice, index) => (
@@ -838,7 +1037,34 @@ export function ForumView({ state }: { state: ForumState }) {
                                 Mark read
                               </Button>
                             )}
-                            {post.replyUrl && (
+                            {post.replyUrl && state.writeAllowed ? (
+                              <>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() =>
+                                    openComposer({ mode: "reply", postId: post.id })
+                                  }
+                                >
+                                  <Reply data-icon="inline-start" />
+                                  Reply
+                                </Button>
+                                <Button
+                                  variant="ghost"
+                                  size="icon-sm"
+                                  asChild
+                                  aria-label="Reply in ILIAS instead"
+                                >
+                                  <a
+                                    href={demo ? workspace.instance : post.replyUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                  >
+                                    <ArrowUpRight />
+                                  </a>
+                                </Button>
+                              </>
+                            ) : post.replyUrl ? (
                               <Button variant="outline" size="sm" asChild>
                                 <a
                                   href={demo ? workspace.instance : post.replyUrl}
@@ -850,7 +1076,7 @@ export function ForumView({ state }: { state: ForumState }) {
                                   <ArrowUpRight data-icon="inline-end" />
                                 </a>
                               </Button>
-                            )}
+                            ) : null}
                           </div>
                         </CardFooter>
                       </Card>
@@ -911,7 +1137,8 @@ export function ForumView({ state }: { state: ForumState }) {
                 <CardHeader>
                   <CardTitle>Posting and unread status</CardTitle>
                   <CardDescription>
-                    Replies, new topics, subscriptions, attachments and embedded
+                    Replies and new topics can be posted here when ILIAS
+                    offers the form; subscriptions, attachments, and embedded
                     media use ILIAS.
                   </CardDescription>
                 </CardHeader>
@@ -932,11 +1159,80 @@ export function ForumView({ state }: { state: ForumState }) {
           <Info />
           <AlertTitle>Actions available in ILIAS</AlertTitle>
           <AlertDescription>
-            Posting, subscriptions, moderation and attachments use the original
-            forum.
+            Subscriptions, moderation, and attachments use the original
+            forum. Replies and new topics post here when ILIAS offers their
+            form and read-only mode is off.
           </AlertDescription>
         </Alert>
       )}
+      <Dialog
+        open={composer !== null}
+        onOpenChange={(open) => {
+          if (!open && !posting) setComposer(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {composer?.mode === "topic" ? "New topic" : "Reply"}
+            </DialogTitle>
+            <DialogDescription>
+              {demo
+                ? "Demo: your post stays in this browser tab and is never sent to ILIAS."
+                : "This posts in ILIAS as you. Posting cannot be undone from here — use ILIAS to edit or delete the post afterwards."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="flex flex-col gap-4">
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="forum-post-subject">Subject</Label>
+              <Input
+                id="forum-post-subject"
+                value={composerSubject}
+                onChange={(event) => setComposerSubject(event.target.value)}
+                maxLength={255}
+                placeholder={composer?.mode === "topic" ? "What is this about?" : "Subject"}
+              />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="forum-post-message">Message</Label>
+              <Textarea
+                id="forum-post-message"
+                value={composerMessage}
+                onChange={(event) => setComposerMessage(event.target.value)}
+                rows={8}
+                placeholder="Write your message… Plain text; empty lines start a new paragraph."
+              />
+            </div>
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              Attachments and rich formatting stay in ILIAS. If Achilias
+              cannot verify the saved post, it says so instead of posting
+              twice.
+            </p>
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setComposer(null)}
+              disabled={posting}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={submitPost}
+              disabled={
+                posting || !composerSubject.trim() || !composerMessage.trim()
+              }
+            >
+              {posting ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Reply data-icon="inline-start" />
+              )}
+              {composer?.mode === "topic" ? "Post topic" : "Post reply"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {firstUnread && (
         <div className="fixed right-4 bottom-[calc(1.5rem+env(safe-area-inset-bottom))] z-30 sm:right-6 print:hidden">
           <Button

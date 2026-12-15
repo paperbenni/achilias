@@ -58,7 +58,15 @@ function isReadOnlySearchAction(action: URL) {
 export async function fetchUpstream(
   session: Session,
   target: string,
-  options: { file?: boolean; form?: URLSearchParams; readOnlyForm?: true } = {},
+  options: {
+    file?: boolean;
+    form?: URLSearchParams;
+    readOnlyForm?: true;
+    /** Object kind for the read-only write gate (exercises by default). */
+    writeKind?: "exc" | "frm";
+    /** Fallback object id when the form action carries no ref_id. */
+    writeId?: string;
+  } = {},
 ) {
   if (options.form) {
     const action = upstreamUrl(session.instance, target);
@@ -69,8 +77,8 @@ export async function fetchUpstream(
           403,
         );
     } else {
-      const id = action.searchParams.get("ref_id") || "";
-      requireLiveWrite(session, "exc", id);
+      const id = action.searchParams.get("ref_id") || options.writeId || "";
+      requireLiveWrite(session, options.writeKind ?? "exc", id);
     }
   }
   const readOnly = Boolean(options.readOnlyForm);

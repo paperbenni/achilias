@@ -1,8 +1,8 @@
 import { liveWriteAllowed, requireLiveWrite } from "./write-policy";
 import type { Session } from "./session";
 import { objectUrl, upstreamUrl } from "./config";
-import { fetchAuthenticatedHtml, IliasError } from "./client";
-import { parseForumOverview, parseForumThread } from "./forum-parser";
+import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
+import { parseForumOverview, parseForumPostForm, parseForumThread } from "./forum-parser";
 import { demoForum, demoThread } from "./forum-demo";
 import type {
   ForumOrder,
@@ -303,7 +303,21 @@ export async function getForumState(
   };
   if (demo) {
     const forum = demoForum();
-    const thread = threadId ? demoThread(threadId) : null;
+    let thread = threadId ? demoThread(threadId) : null;
+    // Topics created in this demo tab only exist client-side; the server
+    // returns an empty shell that ForumView fills from session storage.
+    if (threadId && !thread && /^demo-topic-\d+$/.test(threadId)) {
+      thread = {
+        id: threadId,
+        title: "Your topic",
+        posts: [],
+        sourceUrl: forum.sourceUrl,
+        pages: [],
+        paginationDetected: false,
+        limited: false,
+        recognized: true,
+      };
+    }
     if (thread && order === "newest") thread.posts.reverse();
     workspace.page.title = thread?.title || forum.title;
     workspace.page.sourceUrl = thread?.sourceUrl || forum.sourceUrl;
@@ -374,4 +388,122 @@ export async function markForumPostRead(
       409,
     );
   await fetchAuthenticatedHtml(session, post.markReadUrl);
+}
+
+function escapeHtml(text: string) {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+/** Plain-text composer input becomes the simple HTML ILIAS stores. */
+export function forumMessageHtml(text: string) {
+  return text
+    .trim()
+    .split(/\n\s*\n/)
+    .map((paragraph) => `<p>${escapeHtml(paragraph).replace(/\n/g, "<br>")}</p>`)
+    .join("");
+}
+
+function plainNeedle(text: string) {
+  return text.replace(/\s+/g, " ").trim().slice(0, 60);
+}
+
+/**
+ * Post a reply or new topic through ILIAS' own form. The form is always
+ * rediscovered from a fresh editor page and only submitted when it matches
+ * the strict recognition in parseForumPostForm; the write gate is checked
+ * before any upstream request. The result is verified by re-reading the
+ * forum — an unverified save is reported as such, never retried.
+ */
+export async function createForumPost(
+  session: Session,
+  forumId: string,
+  mode: "reply" | "topic",
+  threadId: string | undefined,
+  postId: string | undefined,
+  subjectRaw: string,
+  messageRaw: string,
+): Promise<{ verified: boolean }> {
+  if (!validObjectId(forumId)) throw new IliasError("Invalid forum.", 400);
+  if (mode === "reply" && (!threadId || !validObjectId(threadId)))
+    throw new IliasError("Invalid discussion.", 400);
+  if (postId && !validObjectId(postId)) throw new IliasError("Invalid post.", 400);
+  const subject = subjectRaw.replace(/\s+/g, " ").trim();
+  const message = messageRaw.trim();
+  if (!subject || subject.length > 255)
+    throw new IliasError("Give your post a subject (up to 255 characters).", 400);
+  if (!message || message.length > 20_000)
+    throw new IliasError("Write a message (up to 20,000 characters).", 400);
+  requireLiveWrite(session, "frm", forumId);
+
+  let editorUrl: string | undefined;
+  if (mode === "topic") {
+    const { forum } = await fetchForum(session, forumId);
+    editorUrl = forum.createUrl;
+    if (!editorUrl)
+      throw new IliasError(
+        "ILIAS did not offer a new-topic form for your account. Open the forum in ILIAS to check.",
+        409,
+      );
+  } else {
+    const { thread } = await fetchForum(session, forumId, threadId);
+    if (!thread) throw new IliasError("This discussion could not be loaded.", 409);
+    const post = postId ? thread.posts.find((candidate) => candidate.id === postId) : undefined;
+    if (postId && !post)
+      throw new IliasError("This post is no longer on the loaded page. Refresh and try again.", 409);
+    editorUrl = post?.replyUrl || thread.replyUrl;
+    if (!editorUrl)
+      throw new IliasError(
+        "ILIAS did not offer a reply form here (the topic may be closed). Open the discussion in ILIAS to check.",
+        409,
+      );
+  }
+
+  const editor = await fetchAuthenticatedHtml(session, editorUrl);
+  const parsed = parseForumPostForm(editor.html, editor.url, forumId, mode, {
+    threadId,
+    postId,
+  });
+  if (!parsed)
+    throw new IliasError(
+      "ILIAS did not offer a recognised post form here, so nothing was posted. Use “Reply in ILIAS” instead.",
+      409,
+    );
+
+  const fields = new URLSearchParams();
+  for (const [name, value] of parsed.fields) {
+    if (name === "subject" || name === "message" || name.toLowerCase() === parsed.button) continue;
+    fields.append(name, value);
+  }
+  fields.set("subject", subject);
+  fields.set("message", forumMessageHtml(message));
+  fields.append(parsed.button, parsed.buttonValue);
+
+  const { response } = await fetchUpstream(session, parsed.action, {
+    form: fields,
+    writeKind: "frm",
+    writeId: forumId,
+  });
+  await response.body?.cancel().catch(() => undefined);
+
+  const needle = plainNeedle(message);
+  if (mode === "topic") {
+    const { forum } = await fetchForum(session, forumId);
+    return { verified: forum.topics.some((topic) => topic.title === subject) };
+  }
+  // The new post may land on a later page; the loaded first page is the
+  // common case. A miss here is reported as unverified, not as failure.
+  const { thread } = await fetchForum(session, forumId, threadId);
+  return {
+    verified: Boolean(
+      thread?.posts.some(
+        (post) =>
+          post.title === subject ||
+          post.text.replace(/\s+/g, " ").includes(needle),
+      ),
+    ),
+  };
 }

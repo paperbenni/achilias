@@ -7,6 +7,7 @@ import {
   ArrowLeft,
   ArrowRight,
   ClipboardList,
+  Download,
   Loader2,
   MessageSquare,
   Plus,
@@ -63,6 +64,7 @@ import { parentCrumb, workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
 import {
   assessSubmission,
   deleteExerciseUnitAction,
+  requestBulkDownloadAction,
   updateExerciseUnit,
 } from "@/app/actions/exercises";
 import {
@@ -109,6 +111,8 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   const [filter, setFilter] = useState("all");
   const [assessment, setAssessment] = useState<Submission | null>(null);
   const [feedback, setFeedback] = useState<Submission | null>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const [deletingUnit, setDeletingUnit] = useState(false);
   const [deletedDemoUnits, setDeletedDemoUnits] = useState<string[]>([]);
@@ -175,6 +179,34 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       }))
     )
       throw new Error("Your browser could not save this demo change.");
+  }
+  async function confirmBulkDownload() {
+    if (!unitId || bulkBusy) return;
+    setBulkBusy(true);
+    try {
+      if (demo) {
+        setBulkOpen(false);
+        toast.success("Demo: bulk ZIP request noted locally; nothing was sent to ILIAS.");
+        return;
+      }
+      const result = await requestBulkDownloadAction(
+        exerciseId,
+        unitId,
+        workspace.storageKey || "",
+      );
+      if ("error" in result && result.error) throw new Error(result.error);
+      setBulkOpen(false);
+      toast.success("Bulk ZIP requested in ILIAS — download it from the Notification Centre there when ready.");
+    } catch (caught) {
+      setBulkOpen(false);
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "The bulk download could not be requested. Check ILIAS before retrying.",
+      );
+    } finally {
+      setBulkBusy(false);
+    }
   }
   async function confirmDeleteUnit() {
     if (!deleteTarget || deletingUnit) return;
@@ -508,6 +540,19 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
                   </Card>
                 ))}
               </div>
+              {state.bulkDownload && state.tutor && (
+                <div className="flex justify-end">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!state.writeAllowed}
+                    onClick={() => setBulkOpen(true)}
+                  >
+                    <Download data-icon="inline-start" />
+                    Request all submissions (.zip)
+                  </Button>
+                </div>
+              )}
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <ToggleGroup
                   type="single"
@@ -748,6 +793,42 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
                 <Trash2 data-icon="inline-start" />
               )}
               Delete unit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={bulkOpen}
+        onOpenChange={(open) => {
+          if (!open && !bulkBusy) setBulkOpen(false);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Request all submissions as ZIP?</DialogTitle>
+            <DialogDescription>
+              ILIAS creates a ZIP archive of all submitted files for this
+              unit in the background
+              {demo ? " (demo only — nothing is sent)" : ""}. You download it
+              afterwards from ILIAS (Notification Centre). Requesting the
+              archive does not change any submission.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setBulkOpen(false)}
+              disabled={bulkBusy}
+            >
+              Cancel
+            </Button>
+            <Button onClick={confirmBulkDownload} disabled={bulkBusy}>
+              {bulkBusy ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Download data-icon="inline-start" />
+              )}
+              Request ZIP
             </Button>
           </DialogFooter>
         </DialogContent>

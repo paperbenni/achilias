@@ -6,6 +6,7 @@ import {
   getLearnerFeedback,
   saveLearnerFeedback,
   saveAssessment,
+  requestBulkSubmissionDownload,
   saveExerciseUnit,
 } from "@/lib/ilias/exercise";
 import type { AssessmentInput, UnitInput } from "@/lib/ilias/exercise-types";
@@ -106,6 +107,19 @@ export async function deleteExerciseUnitAction(
     const result = await deleteExerciseUnit(session, exerciseId, unitId);
     revalidatePath("/", "layout");
     return { deleted: result.deleted };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+export async function requestBulkDownloadAction(
+  exerciseId: string,
+  unitId: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await requestBulkSubmissionDownload(session, exerciseId, unitId);
+    return { requested: result.requested };
   } catch (error) {
     return { error: errorMessage(error) };
   }

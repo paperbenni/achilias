@@ -1,0 +1,11 @@
+<!doctype html><html><body><a href="logout.php">Logout</a><h1 id="ilHeader">Members</h1>
+<form id="ilToolbar" method="post" action="ilias.php?ref_id=401&amp;cmdClass=ilExerciseManagementGUI&amp;cmdNode=m:t&amp;cmd=members&amp;ass_id=501">
+<input type="hidden" name="csrf_token" value="toolbar-token">
+<input class="submit" type="submit" name="cmd[downloadSubmissions]" value="Download All Submissions">
+</form>
+<form action="ilias.php?ref_id=401&amp;cmdClass=ilExerciseManagementGUI&amp;cmdNode=m:t&amp;cmd=saveStatusAll&amp;ass_id=501" method="post">
+<table id="tbl_exc_mem"><thead><tr><th></th><th>Name</th></tr></thead><tbody>
+<tr><td><input type="hidden" name="listed_part_ids[]" value="701"></td><td>Maya Chen</td></tr>
+</tbody></table>
+</form>
+</body></html>

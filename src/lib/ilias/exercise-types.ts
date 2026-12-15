@@ -62,6 +62,7 @@ export type ExerciseState = {
   tutor: boolean;
   recognized: boolean;
   hasMore: boolean;
+  bulkDownload: boolean;
   sourceUrl: string;
   ownSubmission: OwnSubmission | null;
 };

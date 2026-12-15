@@ -1179,3 +1179,49 @@ export function parseOwnTeamPage(
   return { recognized, members: members.slice(0, 100) };
 }
 export { TEAM_CLASSES as OWN_TEAM_CLASSES };
+/**
+ * Recognise the members-page toolbar form offering
+ * cmd[downloadSubmissions] (“Download All Submissions”) for one unit.
+ * Only the form's hidden fields are kept — the request must never carry
+ * assessment edits that happen to share the page.
+ */
+export function parseBulkDownloadForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): ParsedForm | null {
+  const $ = load(html);
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseCommand(
+        action,
+        ["ilexercisemanagementgui"],
+        ["members", "downloadsubmissions", "savestatusall", ""],
+        exerciseId,
+        unitId,
+      )
+    )
+      continue;
+    const command = deleteCommandControl($, form, "downloadsubmissions");
+    if (!command) continue;
+    const hiddenNames = new Set(
+      form
+        .find("input[type='hidden']")
+        .toArray()
+        .flatMap((node) => {
+          const input = $(node);
+          const name = input.attr("name") || "";
+          return name && !input.is(":disabled") ? [name] : [];
+        }),
+    );
+    const fields = formFields($, form).filter(([name]) =>
+      hiddenNames.has(name),
+    );
+    return { action, fields, command };
+  }
+  return null;
+}

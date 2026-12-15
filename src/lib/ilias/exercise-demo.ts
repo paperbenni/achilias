@@ -119,6 +119,7 @@ export function demoExercise(state: ExerciseState): ExerciseState {
   ];
   return {
     ...state,
+    bulkDownload: true,
     submissionsKnown: true,
     units: structuredClone(demoExerciseUnits),
     submissions: state.unitId

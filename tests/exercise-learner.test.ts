@@ -457,6 +457,7 @@ test("demo exercise state carries a learner panel fixture with upload affordance
     tutor: true,
     recognized: false,
     hasMore: false,
+    bulkDownload: false,
     sourceUrl: base,
     ownSubmission: null,
     workspace: {

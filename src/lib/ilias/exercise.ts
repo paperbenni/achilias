@@ -25,6 +25,7 @@ import {
   parseOwnPresentation,
   parseOwnTeamPage,
   parseOwnSubmissionScreen,
+  parseBulkDownloadForm,
   parseOwnDeleteForm,
   parseUnitDeleteForm,
   parseOwnUploadForm,
@@ -128,6 +129,11 @@ export async function fetchExercise(
     members && selectedId
       ? parseGrading(members.html, members.url, exerciseId, selectedId)
       : null;
+  const bulkDownload = Boolean(
+    members &&
+      unitId &&
+      parseBulkDownloadForm(members.html, members.url, exerciseId, unitId),
+  );
   const unit = unitId ? units.get(unitId) : undefined;
   const editorUrl = creating ? createUrl : details ? unit?.editUrl : undefined;
   const editor = editorUrl
@@ -156,6 +162,7 @@ export async function fetchExercise(
     units: [...units.values()],
     members,
     grading,
+    bulkDownload,
     editor,
     settings,
     createUrl,
@@ -191,6 +198,7 @@ export async function getExerciseState(
     tutor: false,
     recognized: false,
     hasMore: false,
+    bulkDownload: false,
     sourceUrl: workspace.page.sourceUrl,
     ownSubmission: null,
   };
@@ -230,6 +238,7 @@ export async function getExerciseState(
     }
     return {
       ...state,
+      bulkDownload: result.bulkDownload,
       ownSubmission,
       units: result.units,
       submissions: unitId ? result.grading?.submissions || [] : [],
@@ -1449,4 +1458,81 @@ export async function deleteExerciseUnit(
       409,
     );
   return { deleted: true as const };
+}
+const bulkStartedPattern =
+  /ZIP archive with all download files is now created in the background|ZIP-Archiv mit allen Download-Dateien wird jetzt im Hintergrund erstellt/i;
+
+function bulkFields(form: ParsedForm) {
+  const routing = new Set([
+    "ref_id",
+    "ass_id",
+    "member_id",
+    "part_id",
+    "cmdclass",
+    "cmdnode",
+    "baseclass",
+  ]);
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
+    if (routing.has(key) || /^cmd(?:\[|$)/i.test(name)) continue;
+    fields.append(name, value);
+  }
+  if (form.command) fields.append(form.command[0], form.command[1]);
+  return fields;
+}
+
+/**
+ * Request ILIAS' background bulk ZIP for one unit's submissions. ILIAS does
+ * not stream the archive directly: downloadSubmissions starts a background
+ * task and the ZIP is later downloaded from the Notification Centre. The
+ * toolbar form is rediscovered fresh on the scoped members page, submitted
+ * behind the write gate, and success is verified from ILIAS' own
+ * confirmation notice on the re-read members page. Never retried — a
+ * missing notice is reported as unconfirmed because the task may still
+ * have been started.
+ */
+export async function requestBulkSubmissionDownload(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  validIds(exerciseId, unitId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const root = await fetchAuthenticatedHtml(
+    session,
+    objectUrl(session.instance, "exc", exerciseId),
+  );
+  const controls = exerciseControls(root.html, root.url, exerciseId);
+  if (!controls.membersUrl)
+    throw new IliasError(
+      "ILIAS has not offered a submissions overview to your account.",
+      403,
+    );
+  const scopedUrl = scopedUnitUrl(
+    session.instance,
+    controls.membersUrl,
+    exerciseId,
+    unitId,
+  );
+  const members = await fetchAuthenticatedHtml(session, scopedUrl);
+  const form = parseBulkDownloadForm(
+    members.html,
+    members.url,
+    exerciseId,
+    unitId,
+  );
+  if (!form)
+    throw new IliasError(
+      "ILIAS is not offering bulk download for this unit. Open the submissions overview in ILIAS to check.",
+      409,
+    );
+  const result = await postForm(session, form, bulkFields(form));
+  const text = load(result.html).text().replace(/\s+/g, " ");
+  if (!bulkStartedPattern.test(text))
+    throw new IliasError(
+      "ILIAS has not confirmed that the bulk ZIP was started. A background task may still have been created — check ILIAS (Notification Centre) before requesting it again.",
+      409,
+    );
+  return { requested: true as const };
 }

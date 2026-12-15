@@ -841,7 +841,7 @@ export async function submitOwnZipSubmission(
 type PeerReviewDiscovery = {
   panel: { html: string; url: string };
   sourceUrl: string;
-  peers: import("./exercise-parser").PeerReviewPeerItem[];
+  peers: import("./exercise-parser-learner").PeerReviewPeerItem[];
 };
 
 /**

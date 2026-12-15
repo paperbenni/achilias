@@ -2,6 +2,7 @@ import { readUpstreamText } from "./client";
 import { liveWriteAllowed, requireLiveWrite } from "./write-policy";
 import { assessmentProblem, unitProblem } from "./exercise-validation";
 import { load } from "cheerio";
+import { formToParams } from "./html-forms";
 import { sanitizeIliasHtml } from "./html";
 import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
 import { objectUrl, upstreamUrl } from "./config";
@@ -296,11 +297,7 @@ export function validateAssessment(input: AssessmentInput) {
   if (problem) throw new IliasError(problem, 400);
 }
 function submitFields(form: ParsedForm) {
-  const fields = new URLSearchParams(form.fields);
-  for (const key of [...fields.keys()])
-    if (/^cmd(?:\[|$)/i.test(key)) fields.delete(key);
-  if (form.command) fields.set(...form.command);
-  return fields;
+  return formToParams(form.fields, { command: form.command });
 }
 async function postForm(
   session: Session,
@@ -1164,14 +1161,11 @@ async function fetchOwnUploadForm(
   return parsed;
 }
 function deleteFields(form: ParsedForm, deliveredId: string) {
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    if (name === "delivered[]" || /^cmd(?:\[|$)/i.test(name)) continue;
-    fields.append(name, value);
-  }
-  fields.append("delivered[]", deliveredId);
-  if (form.command) fields.append(form.command[0], form.command[1]);
-  return fields;
+  return formToParams(form.fields, {
+    skipNames: ["delivered[]"],
+    append: [["delivered[]", deliveredId]],
+    command: form.command,
+  });
 }
 
 /**
@@ -1409,25 +1403,12 @@ export async function submitOwnZipSubmission(
   };
 }
 function deleteUnitFields(form: ParsedForm, unitId: string) {
-  const routing = new Set([
-    "ref_id",
-    "ass_id",
-    "member_id",
-    "part_id",
-    "cmdclass",
-    "cmdnode",
-    "baseclass",
-  ]);
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
-    if (routing.has(key) || name === "id[]" || /^cmd(?:\[|$)/i.test(name))
-      continue;
-    fields.append(name, value);
-  }
-  fields.append("id[]", unitId);
-  if (form.command) fields.append(form.command[0], form.command[1]);
-  return fields;
+  return formToParams(form.fields, {
+    skipNames: ["id[]"],
+    skipRouting: true,
+    append: [["id[]", unitId]],
+    command: form.command,
+  });
 }
 
 async function fetchUnitCatalog(
@@ -1520,23 +1501,10 @@ const bulkStartedPattern =
   /ZIP archive with all download files is now created in the background|ZIP-Archiv mit allen Download-Dateien wird jetzt im Hintergrund erstellt/i;
 
 function bulkFields(form: ParsedForm) {
-  const routing = new Set([
-    "ref_id",
-    "ass_id",
-    "member_id",
-    "part_id",
-    "cmdclass",
-    "cmdnode",
-    "baseclass",
-  ]);
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
-    if (routing.has(key) || /^cmd(?:\[|$)/i.test(name)) continue;
-    fields.append(name, value);
-  }
-  if (form.command) fields.append(form.command[0], form.command[1]);
-  return fields;
+  return formToParams(form.fields, {
+    skipRouting: true,
+    command: form.command,
+  });
 }
 
 /**
@@ -1946,25 +1914,12 @@ export async function getPeerReviewState(
   }
 }
 function teamRemoveFields(form: ParsedForm, ids: string[]) {
-  const routing = new Set([
-    "ref_id",
-    "ass_id",
-    "member_id",
-    "part_id",
-    "cmdclass",
-    "cmdnode",
-    "baseclass",
-  ]);
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
-    if (routing.has(key) || name === "id[]" || /^cmd(?:\[|$)/i.test(name))
-      continue;
-    fields.append(name, value);
-  }
-  for (const id of ids) fields.append("id[]", id);
-  if (form.command) fields.append(form.command[0], form.command[1]);
-  return fields;
+  return formToParams(form.fields, {
+    skipNames: ["id[]"],
+    skipRouting: true,
+    append: ids.map((id) => ["id[]", id] as const),
+    command: form.command,
+  });
 }
 
 async function fetchTeamChangeContext(

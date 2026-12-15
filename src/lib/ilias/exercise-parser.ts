@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { load } from "cheerio";
-import { formFields } from "./html-forms";
+import { formFields, ROUTING_FORM_KEYS } from "./html-forms";
 export { formFields } from "./html-forms";
 import {
   literalCallArguments,
@@ -220,15 +220,7 @@ export type ParsedForm = {
 /** Hidden routing controls must agree with the independently verified action URL. */
 export function formScopeMatches(action: string, fields: [string, string][]) {
   const query = new URL(action).searchParams;
-  const routing = new Set([
-    "ref_id",
-    "ass_id",
-    "member_id",
-    "part_id",
-    "cmdclass",
-    "cmdnode",
-    "baseclass",
-  ]);
+  const routing = ROUTING_FORM_KEYS;
   const seen = new Set<string>();
   for (const [name, value] of fields) {
     const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");

@@ -2,6 +2,7 @@ import { liveWriteAllowed, requireLiveWrite } from "./write-policy";
 import type { Session } from "./session";
 import { objectUrl, upstreamUrl } from "./config";
 import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
+import { formToParams } from "./html-forms";
 import { parseForumOverview, parseForumPostForm, parseForumThread } from "./forum-parser";
 import { demoForum, demoThread } from "./forum-demo";
 import type {
@@ -11,6 +12,9 @@ import type {
 } from "./forum-types";
 import { emptyPage, getWorkspaceContext } from "./workspace-context";
 import { validObjectId } from "./identifiers";
+export function validForumPage(page: number) {
+  return Number.isInteger(page) && page >= 0 && page <= 99999;
+}
 export function forumPageNumber(value?: string) {
   if (!value) return 0;
   if (!/^\d{1,5}$/.test(value)) throw new Error("Invalid forum page.");
@@ -33,9 +37,7 @@ export function forumViewUrl(
   if (
     !validObjectId(forumId) ||
     (threadId && !validObjectId(threadId)) ||
-    !Number.isInteger(page) ||
-    page < 0 ||
-    page > 99999
+    !validForumPage(page)
   )
     throw new Error("Invalid forum address.");
   const url = upstreamUrl(instance, source);
@@ -373,9 +375,7 @@ export async function markForumPostRead(
     !validObjectId(forumId) ||
     !validObjectId(threadId) ||
     !validObjectId(postId) ||
-    !Number.isInteger(page) ||
-    page < 0 ||
-    page > 99999
+    !validForumPage(page)
   )
     throw new IliasError("Invalid post.", 400);
   requireLiveWrite(session, "frm", forumId);
@@ -626,9 +626,7 @@ export async function getForumAttachmentDownload(
     !Number.isInteger(index) ||
     index < 0 ||
     index > 999 ||
-    !Number.isInteger(page) ||
-    page < 0 ||
-    page > 99999
+    !validForumPage(page)
   )
     throw new IliasError("Invalid attachment.", 400);
   const { thread } = await fetchForum(session, forumId, threadId, page, order);
@@ -652,12 +650,7 @@ export async function getForumAttachmentDownload(
   return attachment;
 }
 function moderationFields(form: { fields: [string, string][] }) {
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    if (/^cmd(?:\[|$)/i.test(name)) continue;
-    fields.append(name, value);
-  }
-  return fields;
+  return formToParams(form.fields);
 }
 
 function validModerationIds(forumId: string, threadId: string, postId: string) {
@@ -678,7 +671,7 @@ export async function activateForumPost(
   page = 0,
 ) {
   validModerationIds(forumId, threadId, postId);
-  if (!Number.isInteger(page) || page < 0 || page > 99999)
+  if (!validForumPage(page))
     throw new IliasError("Invalid post page.", 400);
   requireLiveWrite(session, "frm", forumId);
   const { thread } = await fetchForum(session, forumId, threadId, page);
@@ -720,7 +713,7 @@ export async function deleteForumPost(
   page = 0,
 ) {
   validModerationIds(forumId, threadId, postId);
-  if (!Number.isInteger(page) || page < 0 || page > 99999)
+  if (!validForumPage(page))
     throw new IliasError("Invalid post page.", 400);
   requireLiveWrite(session, "frm", forumId);
   const { thread } = await fetchForum(session, forumId, threadId, page);
@@ -749,7 +742,7 @@ export async function markForumPostUnread(
   page = 0,
 ) {
   validModerationIds(forumId, threadId, postId);
-  if (!Number.isInteger(page) || page < 0 || page > 99999)
+  if (!validForumPage(page))
     throw new IliasError("Invalid post page.", 400);
   requireLiveWrite(session, "frm", forumId);
   const { thread } = await fetchForum(session, forumId, threadId, page);
@@ -787,7 +780,7 @@ export async function censorForumPost(
   message = "",
 ) {
   validModerationIds(forumId, threadId, postId);
-  if (!Number.isInteger(page) || page < 0 || page > 99999)
+  if (!validForumPage(page))
     throw new IliasError("Invalid post page.", 400);
   const comment = message.trim();
   if (comment.length > 5000)

@@ -94,3 +94,49 @@ export function formFields(
   if (submitter) fields.push(submitter);
   return fields;
 }
+
+/** Routing controls that must agree with a verified form action URL. */
+export const ROUTING_FORM_KEYS = new Set([
+  "ref_id",
+  "ass_id",
+  "member_id",
+  "part_id",
+  "cmdclass",
+  "cmdnode",
+  "baseclass",
+]);
+
+export function routingKeyOf(name: string) {
+  return name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
+}
+
+/**
+ * Build submission parameters from a recognised form's successful controls.
+ * Command-picker fields (cmd, cmd[...]) are always dropped — the caller
+ * passes the exact command pair to append. Routing controls are dropped
+ * only when skipRouting is set (callers whose action URL already carries
+ * them); callers that post fields verbatim keep the historical behaviour.
+ */
+export function formToParams(
+  fields: readonly (readonly [string, string])[],
+  options: {
+    skipNames?: readonly string[];
+    skipRouting?: boolean;
+    command?: readonly [string, string];
+    set?: readonly (readonly [string, string])[];
+    append?: readonly (readonly [string, string])[];
+  } = {},
+): URLSearchParams {
+  const skip = new Set(options.skipNames || []);
+  const params = new URLSearchParams();
+  for (const [name, value] of fields) {
+    if (skip.has(name) || /^cmd(?:\[|$)/i.test(name)) continue;
+    if (options.skipRouting && ROUTING_FORM_KEYS.has(routingKeyOf(name)))
+      continue;
+    params.append(name, value);
+  }
+  for (const [name, value] of options.set || []) params.set(name, value);
+  for (const [name, value] of options.append || []) params.append(name, value);
+  if (options.command) params.append(options.command[0], options.command[1]);
+  return params;
+}

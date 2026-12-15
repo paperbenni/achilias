@@ -56,7 +56,7 @@ function isReadOnlySearchAction(action: URL) {
   );
 }
 /** Hard cap for one multipart upload call (all file parts together). */
-export const MAX_MULTIPART_BYTES = 64 * 1024 * 1024;
+const MAX_MULTIPART_BYTES = 64 * 1024 * 1024;
 function validateMultipart(formData: FormData, allowEmpty = false) {
   let total = 0;
   for (const value of formData.values()) {

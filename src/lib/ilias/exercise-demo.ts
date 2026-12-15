@@ -5,7 +5,7 @@ import type {
   UnitSettings,
 } from "./exercise-types";
 const base = "https://ilias.uni-freiburg.de/";
-export const demoExerciseUnits: ExerciseUnit[] = [
+const demoExerciseUnits: ExerciseUnit[] = [
   {
     id: "501",
     title: "Übung 01 — Algorithms",
@@ -31,7 +31,7 @@ export const demoExerciseUnits: ExerciseUnit[] = [
     editUrl: base,
   },
 ];
-export function demoUnitSettings(id?: string): UnitSettings {
+function demoUnitSettings(id?: string): UnitSettings {
   const second = id === "502";
   return {
     title: id
@@ -53,7 +53,7 @@ export function demoUnitSettings(id?: string): UnitSettings {
     canEdit: true,
   };
 }
-export function demoSubmissions(team: boolean): Submission[] {
+function demoSubmissions(team: boolean): Submission[] {
   return [
     {
       id: "701",

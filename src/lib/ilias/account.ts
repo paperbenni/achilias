@@ -10,7 +10,7 @@ import { itemKey } from "./items";
 import type { Item, Workspace } from "./types";
 import type { Session } from "./session";
 
-export type AccountKind = "calendar" | "mail" | "grades";
+type AccountKind = "calendar" | "mail" | "grades";
 
 export type AccountState = {
   workspace: Workspace;
@@ -22,10 +22,10 @@ export type AccountState = {
   gradedWorkComplete: boolean;
 };
 
-export function calendarUrl(instance: string) {
+function calendarUrl(instance: string) {
   return upstreamUrl(instance, "ilias.php?baseClass=ilCalendarInboxGUI").href;
 }
-export function mailUrl(instance: string) {
+function mailUrl(instance: string) {
   return upstreamUrl(instance, "ilias.php?baseClass=ilMailGUI").href;
 }
 

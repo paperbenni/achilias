@@ -9,7 +9,7 @@ import type { Session } from "./session";
 import type { ContainerPreviewData } from "./types";
 
 /** Show enough entries to recognise a container without turning cards into lists. */
-export const containerPreviewLimit = 3;
+const containerPreviewLimit = 3;
 const previewConcurrency = 4;
 let activePreviews = 0;
 const previewQueue: (() => void)[] = [];

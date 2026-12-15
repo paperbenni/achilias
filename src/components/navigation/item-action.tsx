@@ -13,7 +13,7 @@ import {
   itemHref,
 } from "@/lib/ilias/items";
 import type { Item } from "@/lib/ilias/types";
-export function NavigationHint() {
+function NavigationHint() {
   const { pending } = useLinkStatus();
   return (
     <span

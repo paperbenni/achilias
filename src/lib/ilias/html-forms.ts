@@ -106,7 +106,7 @@ export const ROUTING_FORM_KEYS = new Set([
   "baseclass",
 ]);
 
-export function routingKeyOf(name: string) {
+function routingKeyOf(name: string) {
   return name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
 }
 

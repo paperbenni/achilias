@@ -3,7 +3,7 @@ import { cleanText as clean } from "./text";
 import { readPageTitle } from "./parser";
 import { upstreamLink } from "./links";
 
-export type CalendarEventData = {
+type CalendarEventData = {
   title: string;
   /** Date/time label exactly as ILIAS rendered it (lead text or month cell). */
   dateLabel: string;
@@ -11,7 +11,7 @@ export type CalendarEventData = {
   sourceUrl: string;
 };
 
-export type MailMessageData = {
+type MailMessageData = {
   sender: string;
   subject: string;
   date: string;

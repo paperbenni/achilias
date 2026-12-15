@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export const assessmentStatusSchema = z.enum(["notgraded", "passed", "failed"]);
+const assessmentStatusSchema = z.enum(["notgraded", "passed", "failed"]);
 export const assessmentInputSchema = z.object({
   status: assessmentStatusSchema,
   mark: z.string().max(32).optional(),

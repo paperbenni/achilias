@@ -5,7 +5,7 @@ export type DemoAssessment = {
   notice?: string;
   feedback?: string;
 };
-export type ExerciseDemoStore = {
+type ExerciseDemoStore = {
   units: Record<string, UnitSettings>;
   assessments: Record<string, DemoAssessment>;
 };

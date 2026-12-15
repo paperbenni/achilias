@@ -14,14 +14,14 @@ import type { Item } from "./types";
 import { validObjectId } from "./identifiers";
 import { cachedSearchForm, clearCachedSearchForms, searchFormTtl, type SearchForm } from "./search-form";
 
-export type SearchResults = {
+type SearchResults = {
   results: Item[];
   sourceUrl: string;
   hasMore: boolean;
   page: number;
 };
 
-export const searchResultLimit = 40;
+const searchResultLimit = 40;
 
 const discovering = new Map<string, Promise<SearchForm>>();
 /** `switchResultPage` renders whatever search ILIAS has cached for the

@@ -6,7 +6,7 @@ import { dataDirectory, getStorageKey } from "./private-storage";
 import type { IliasPage } from "./types";
 
 export const discoveryTtl = 10 * 60_000;
-export type StoredListing = { url: string; page: IliasPage; fetchedAt: number };
+type StoredListing = { url: string; page: IliasPage; fetchedAt: number };
 const hash = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** One encrypted, disposable cache of parsed listings. Search is a projection

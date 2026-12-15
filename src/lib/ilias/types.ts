@@ -20,7 +20,7 @@ export type ContainerPreviewData = {
   /** ILIAS paginates the listing, so it may contain more than `count`. */
   hasMore: boolean;
 };
-export type Tool = { title: string; url: string };
+type Tool = { title: string; url: string };
 export type Breadcrumb = {
   title: string;
   type?: string;

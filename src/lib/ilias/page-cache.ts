@@ -4,7 +4,7 @@ import type { IliasPage } from "./types";
 // Responses are reused briefly for navigation; search can discover their items
 // for longer without presenting old activity data as a fresh page.
 export const workspacePageTtl = 30_000;
-export type CachedWorkspacePage = { page: IliasPage; fetchedAt: number };
+type CachedWorkspacePage = { page: IliasPage; fetchedAt: number };
 const pending = new Map<string, Promise<CachedWorkspacePage>>();
 const keyFor = (sessionId: string, url: string) => `${sessionId}\n${url}`;
 

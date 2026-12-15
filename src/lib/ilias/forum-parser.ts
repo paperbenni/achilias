@@ -422,7 +422,7 @@ export function parseForumThread(
   };
 }
 
-export type ForumPostForm = {
+type ForumPostForm = {
   /** Resolved same-instance form action. */
   action: string;
   /** Successful controls (without buttons), ready to extend. */

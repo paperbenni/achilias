@@ -64,7 +64,7 @@ export function createPublicLookup(
       .catch((error: Error) => callback(error, "", 4));
   };
 }
-export const publicLookup = createPublicLookup();
+const publicLookup = createPublicLookup();
 const agent = new Agent({
   connect: { lookup: publicLookup, timeout: 10_000 },
   connections: 4,

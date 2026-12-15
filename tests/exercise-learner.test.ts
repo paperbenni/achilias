@@ -801,7 +801,6 @@ test("team page parser lists members without access-warning text and rejects for
     await fixture("team"),
     teamUrl,
     "401",
-    teamUrl,
     "501",
   );
   expect(parsed).toEqual({
@@ -811,11 +810,10 @@ test("team page parser lists members without access-warning text and rejects for
   });
   const foreign = teamUrl.replace("ref_id=401", "ref_id=999");
   expect(
-    parseOwnTeamPage(await fixture("team"), foreign, "401", foreign, "501")
+    parseOwnTeamPage(await fixture("team"), foreign, "401", "501")
       .recognized,
   ).toBe(false);
 });
-
 test("discovered panel carries the own team from the team page", async () => {
   const [root, presentationTeam, screen, upload, uploadZip, teamPage] =
     await Promise.all([
@@ -911,10 +909,9 @@ test("peer review overview parser reads giver/recipient/valid rows and rejects f
   expect(findPeerReviewOverviewUrl(catalog, screenUrl, "401", "502")).toBeUndefined();
   const parsed = parsePeerReviewOverview(
     await fixture("peer-overview"),
-    screenUrl,
+    found!,
     "401",
     "501",
-    found!,
   );
   expect(parsed.recognized).toBe(true);
   expect(parsed.rows).toEqual([
@@ -924,7 +921,7 @@ test("peer review overview parser reads giver/recipient/valid rows and rejects f
   ]);
   const foreign = found!.replace("ref_id=401", "ref_id=999");
   expect(
-    parsePeerReviewOverview(await fixture("peer-overview"), screenUrl, "401", "501", foreign)
+    parsePeerReviewOverview(await fixture("peer-overview"), foreign, "401", "501")
       .recognized,
   ).toBe(false);
 });

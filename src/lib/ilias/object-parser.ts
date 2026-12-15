@@ -21,7 +21,7 @@ const maxLinks = 200;
  * area. Navigation, headers, footers, dialogs and forms never belong to the
  * body. Returns sanitized HTML, or undefined when nothing readable remains.
  */
-export function extractBodyHtml($: CheerioAPI, sourceUrl: string): string | undefined {
+function extractBodyHtml($: CheerioAPI, sourceUrl: string): string | undefined {
   const candidates = [
     ".ilc_PageContent",
     "#ilContent .ilc_PageContent",

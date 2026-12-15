@@ -2,7 +2,7 @@ import { itemKey } from "./items";
 import type { Item } from "./types";
 import type { Library } from "./library";
 
-export type ItemVisit = { count: number; lastOpened: number; score: number };
+type ItemVisit = { count: number; lastOpened: number; score: number };
 export type ItemVisits = Record<string, ItemVisit>;
 const week = 7 * 24 * 60 * 60 * 1000;
 const decay = (score: number, elapsed: number) => score * 2 ** (-Math.max(0, elapsed) / week);

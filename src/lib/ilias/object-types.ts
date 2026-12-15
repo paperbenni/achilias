@@ -6,7 +6,7 @@ export type ObjectSection = { heading: string; properties: ObjectProperty[] };
 /** A same-instance link found in the object's own content (TOC, wiki page, blog post). */
 export type ObjectContentLink = { title: string; url: string };
 /** A tab/action link ILIAS offered; it stays a handoff to the original page. */
-export type ObjectAction = { title: string; url: string };
+type ObjectAction = { title: string; url: string };
 
 export type ObjectPageData = {
   type: string;

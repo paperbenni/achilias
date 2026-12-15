@@ -12,7 +12,7 @@ import type {
 } from "./forum-types";
 import { emptyPage, getWorkspaceContext } from "./workspace-context";
 import { validObjectId } from "./identifiers";
-export function validForumPage(page: number) {
+function validForumPage(page: number) {
   return Number.isInteger(page) && page >= 0 && page <= 99999;
 }
 export function forumPageNumber(value?: string) {
@@ -441,7 +441,7 @@ function plainNeedle(text: string) {
  * before any upstream request. The result is verified by re-reading the
  * forum — an unverified save is reported as such, never retried.
  */
-export type ForumUploadFile = {
+type ForumUploadFile = {
   name: string;
   type?: string;
   data: Uint8Array;

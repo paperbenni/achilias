@@ -28,7 +28,7 @@ export function demoHref(href: string, demo: boolean) {
   return href.includes("?") ? `${href}&demo=1` : `${href}?demo=1`;
 }
 
-export type WorkspaceNavEntry = {
+type WorkspaceNavEntry = {
   view: WorkspaceViewName;
   title: string;
   /** Header breadcrumb label; differs from the sidebar title for courses. */

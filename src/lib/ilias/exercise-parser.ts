@@ -19,7 +19,6 @@ import type {
   Submission,
   UnitSettings,
 } from "./exercise-types";
-export type { OwnPeerReviewStatus, PeerReviewRow };
 
 /** The table column holding the submission date, in English or German UIs. */
 const submissionDateColumn =
@@ -627,7 +626,6 @@ export function exerciseChainCommand(
 }
 function ownLinks(
   $: ReturnType<typeof load>,
-  html: string,
   source: string,
   selector: string,
 ) {
@@ -640,7 +638,6 @@ function ownLinks(
       );
       return url ? [url] : [];
     });
-  void html;
 }
 export function findOwnPresentationUrl(
   html: string,
@@ -649,7 +646,7 @@ export function findOwnPresentationUrl(
   unitId: string,
 ) {
   const $ = load(html);
-  return ownLinks($, html, source, "a[href]").find((url) =>
+  return ownLinks($, source, "a[href]").find((url) =>
     exerciseChainCommand(
       url,
       ["ilAssignmentPresentationGUI"],
@@ -659,7 +656,7 @@ export function findOwnPresentationUrl(
     ),
   );
 }
-export type ParsedOwnPresentation = {
+type ParsedOwnPresentation = {
   submissionUrl?: string;
   teamUrl?: string;
   createTeamUrl?: string;
@@ -680,7 +677,7 @@ export function parseOwnPresentation(
   unitId: string,
 ): ParsedOwnPresentation {
   const $ = load(html);
-  const submissionUrl = ownLinks($, html, source, "a[href]").find((url) =>
+  const submissionUrl = ownLinks($, source, "a[href]").find((url) =>
     exerciseChainCommand(
       url,
       OWN_SUBMISSION_CLASSES,
@@ -689,7 +686,7 @@ export function parseOwnPresentation(
       unitId,
     ),
   );
-  const teamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+  const teamUrl = ownLinks($, source, "a[href]").find((url) =>
     exerciseChainCommand(
       url,
       TEAM_CLASSES,
@@ -718,10 +715,10 @@ export function parseOwnPresentation(
       .filter(Boolean);
     teamMembers = names.slice(0, 100);
   });
-  const createTeamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+  const createTeamUrl = ownLinks($, source, "a[href]").find((url) =>
     exerciseChainCommand(url, TEAM_CLASSES, ["createteam"], exerciseId, unitId),
   );
-  const deleteTeamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+  const deleteTeamUrl = ownLinks($, source, "a[href]").find((url) =>
     exerciseChainCommand(
       url,
       TEAM_CLASSES,
@@ -730,7 +727,7 @@ export function parseOwnPresentation(
       unitId,
     ),
   );
-  const giveUrl = ownLinks($, html, source, "a[href], a[data-action]").find(
+  const giveUrl = ownLinks($, source, "a[href], a[data-action]").find(
     (url) =>
       exerciseChainCommand(
         url,
@@ -792,7 +789,7 @@ export function parseOwnPresentation(
     submittedTitles,
   };
 }
-export type ParsedOwnSubmissionScreen = {
+type ParsedOwnSubmissionScreen = {
   recognized: boolean;
   files: OwnSubmissionFile[];
   uploadFormUrl?: string;
@@ -811,7 +808,6 @@ export function parseOwnSubmissionScreen(
   const $ = load(html);
   const uploadFormUrl = ownLinks(
     $,
-    html,
     source,
     "a[href], button[data-action]",
   ).find((url) =>
@@ -825,7 +821,6 @@ export function parseOwnSubmissionScreen(
   );
   const zipFormUrl = ownLinks(
     $,
-    html,
     source,
     "a[href], button[data-action]",
   ).find((url) =>
@@ -921,7 +916,7 @@ export function parseOwnSubmissionScreen(
     lateWarning,
   };
 }
-export type ParsedOwnUploadForm = {
+type ParsedOwnUploadForm = {
   form: ParsedForm;
   deliverField: string;
   uploadUrl: string;
@@ -1188,7 +1183,7 @@ export function parseUnitDeleteForm(
   }
   return null;
 }
-export type ParsedOwnTeamPage = {
+type ParsedOwnTeamPage = {
   recognized: boolean;
   members: string[];
   /** Aligned with members; user id from the row checkbox, or "" without one. */
@@ -1207,12 +1202,10 @@ const TEAM_CLASSES = [
  * followed — they stay in ILIAS. */
 export function parseOwnTeamPage(
   html: string,
-  source: string,
-  exerciseId: string,
   url: string,
+  exerciseId: string,
   unitId: string,
 ): ParsedOwnTeamPage {
-  void source;
   if (
     !exerciseChainCommand(url, TEAM_CLASSES, ["submissionscreenteam"], exerciseId, unitId)
   )
@@ -1243,7 +1236,6 @@ export function parseOwnTeamPage(
     memberIds: memberIds.slice(0, 100),
   };
 }
-export { TEAM_CLASSES as OWN_TEAM_CLASSES };
 /**
  * Recognise the members-page toolbar form offering
  * cmd[downloadSubmissions] (“Download All Submissions”) for one unit.
@@ -1304,7 +1296,7 @@ export function findPeerReviewOverviewUrl(
   unitId: string,
 ): string | undefined {
   const $ = load(html);
-  return ownLinks($, html, source, "a[href]").find(
+  return ownLinks($, source, "a[href]").find(
     (url) =>
       exerciseChainCommand(
         url,
@@ -1326,12 +1318,10 @@ export function findPeerReviewOverviewUrl(
 /** Peer-review overview table: recipient | giver | status ("valid" or empty). */
 export function parsePeerReviewOverview(
   html: string,
-  source: string,
+  url: string,
   exerciseId: string,
   unitId: string,
-  url: string,
 ): { recognized: boolean; rows: PeerReviewRow[] } {
-  void source;
   const chained =
     exerciseChainCommand(
       url,
@@ -1441,7 +1431,7 @@ export function parsePeerReviewPeers(
   return peers.slice(0, 100);
 }
 
-export type ParsedPeerReviewItemForm = {
+type ParsedPeerReviewItemForm = {
   supported: boolean;
   reason?: string;
   form: ParsedForm | null;
@@ -1679,7 +1669,7 @@ export function parsePeerReviewItemForm(
     "ILIAS did not offer a recognised peer-review form here. Give feedback in ILIAS.",
   );
 }
-export type ParsedTeamRemoveForm = {
+type ParsedTeamRemoveForm = {
   form: ParsedForm;
   /** Every id[] value rendered in the form (one member, or all for delete-team). */
   memberIdsInForm: string[];

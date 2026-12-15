@@ -12,7 +12,7 @@ import {
   PayloadTooLargeError,
   readBoundedText,
 } from "./bounded-read";
-export const remoteLifetime = 10 * 60_000;
+const remoteLifetime = 10 * 60_000;
 export async function prepareRemoteLogin(session: Session) {
   return withSessionLock(session.id, async () => {
     const current = await readSession(session.id);

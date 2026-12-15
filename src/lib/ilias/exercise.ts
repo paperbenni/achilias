@@ -260,7 +260,6 @@ export async function getExerciseState(
             overview.url,
             exerciseId,
             unitId,
-            overview.url,
           );
           if (parsed.recognized) peerReviews = parsed.rows;
         }
@@ -292,7 +291,7 @@ export async function getExerciseState(
     return state;
   }
 }
-export function validateAssessment(input: AssessmentInput) {
+function validateAssessment(input: AssessmentInput) {
   const problem = assessmentProblem(input);
   if (problem) throw new IliasError(problem, 400);
 }
@@ -661,7 +660,6 @@ async function fetchOwnTeam(
     url: string;
   },
 ): Promise<import("./exercise-types").OwnSubmissionTeam | undefined> {
-  void exerciseId;
   if (presentation.teamUrl) {
     try {
       const teamPage = await fetchAuthenticatedHtml(session, presentation.teamUrl);
@@ -669,7 +667,6 @@ async function fetchOwnTeam(
         teamPage.html,
         teamPage.url,
         exerciseId,
-        teamPage.url,
         unitId,
       );
       if (parsedTeam.recognized)
@@ -1608,7 +1605,7 @@ async function discoverPeerReviewPanel(
   };
 }
 
-export async function getPeerReviewGiving(
+async function getPeerReviewGiving(
   session: Session,
   exerciseId: string,
   unitId: string,
@@ -1651,7 +1648,7 @@ async function fetchPeerReviewItem(
   );
 }
 
-export async function getPeerReviewItemForm(
+async function getPeerReviewItemForm(
   session: Session,
   exerciseId: string,
   unitId: string,
@@ -1712,7 +1709,7 @@ function peerReviewSubmittedFields(
  */
 const MAX_PEER_REVIEW_UPLOAD_BYTES = 64 * 1024 * 1024;
 
-export type PeerReviewFileUpload = {
+type PeerReviewFileUpload = {
   field: string;
   name: string;
   type?: string;
@@ -1965,12 +1962,11 @@ export async function createOwnTeam(
 ) {
   validIds(exerciseId, unitId);
   requireLiveWrite(session, "exc", exerciseId);
-  const { presentation, parsed } = await fetchTeamChangeContext(
+  const { parsed } = await fetchTeamChangeContext(
     session,
     exerciseId,
     unitId,
   );
-  void presentation;
   if (parsed.teamMembers && parsed.teamMembers.length > 0)
     throw new IliasError("You already have a team for this unit.", 409);
   if (!parsed.createTeamUrl)
@@ -2023,7 +2019,6 @@ export async function removeOwnTeamMember(
     teamPage.html,
     teamPage.url,
     exerciseId,
-    teamPage.url,
     unitId,
   );
   const memberIndex = team.memberIds.indexOf(memberId);
@@ -2076,7 +2071,6 @@ export async function removeOwnTeamMember(
     afterPage.html,
     afterPage.url,
     exerciseId,
-    afterPage.url,
     unitId,
   );
   const stillThere = afterTeam.memberIds.length
@@ -2115,7 +2109,6 @@ export async function deleteOwnTeam(
       teamPage.html,
       teamPage.url,
       exerciseId,
-      teamPage.url,
       unitId,
     ).memberIds.filter(Boolean);
   }
@@ -2256,7 +2249,6 @@ export async function addOwnTeamMember(
     teamPage.html,
     teamPage.url,
     exerciseId,
-    teamPage.url,
     unitId,
   );
   const form = parseTeamAddForm(
@@ -2283,7 +2275,6 @@ export async function addOwnTeamMember(
     afterPage.teamPage.html,
     afterPage.teamPage.url,
     exerciseId,
-    afterPage.teamPage.url,
     unitId,
   );
   const beforeIds = new Set(before.memberIds.filter(Boolean));

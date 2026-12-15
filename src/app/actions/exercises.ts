@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
+  addOwnTeamMember,
   createOwnTeam,
   deleteExerciseUnit,
   deleteOwnTeam,
@@ -232,6 +233,26 @@ export async function deleteOwnTeamAction(
       error: errorMessage(
         error,
         "Team deletion could not finish. Check ILIAS before retrying — the team may already be deleted.",
+      ),
+    };
+  }
+}
+export async function addOwnTeamMemberAction(
+  exerciseId: string,
+  unitId: string,
+  login: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await addOwnTeamMember(session, exerciseId, unitId, login);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Member addition could not finish. Check ILIAS before retrying.",
       ),
     };
   }

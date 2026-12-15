@@ -48,6 +48,11 @@ export type UnitSettings = {
   canEdit: boolean;
   limitation?: string;
 };
+export type TeamMemberCandidate = {
+  login: string;
+  label: string;
+  id: string;
+};
 export type PeerReviewState = {
   workspace: Workspace;
   exerciseId: string;

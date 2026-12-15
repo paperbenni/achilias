@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Trash2, UserPlus, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Search, Trash2, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -36,6 +36,7 @@ import {
 import { OriginalLink } from "@/components/navigation/original-link";
 import { SubmissionDownload } from "./submission-download";
 import {
+  addOwnTeamMemberAction,
   createOwnTeamAction,
   deleteOwnTeamAction,
   removeOwnTeamMemberAction,
@@ -44,6 +45,7 @@ import type {
   OwnSubmission,
   OwnSubmissionFile,
   OwnSubmissionOutcome,
+  TeamMemberCandidate,
 } from "@/lib/ilias/exercise-types";
 const MAX_FILE_BYTES = 64 * 1024 * 1024;
 function formatSize(bytes: number) {
@@ -81,11 +83,15 @@ export function OwnSubmissionPanel({
   const router = useRouter();
   const [team, setTeam] = useState(panel.team);
   const [teamTarget, setTeamTarget] = useState<{
-    kind: "create" | "remove" | "deleteTeam";
+    kind: "create" | "remove" | "deleteTeam" | "add";
     memberId?: string;
     memberName?: string;
+    login?: string;
   } | null>(null);
   const [teamBusy, setTeamBusy] = useState(false);
+  const [teamQuery, setTeamQuery] = useState("");
+  const [candidates, setCandidates] = useState<TeamMemberCandidate[]>([]);
+  const [searching, setSearching] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Reset local upload state when the server panel prop is refreshed.
@@ -202,6 +208,51 @@ export function OwnSubmissionPanel({
     else if (results.length)
       toast.error("Some files were not submitted. See details below.");
   }
+  async function searchMembers() {
+    const query = teamQuery.trim();
+    if (query.length < 3 || searching) return;
+    setSearching(true);
+    try {
+      if (demo) {
+        const all: TeamMemberCandidate[] = [
+          { login: "lea.fischer", label: "Fischer, Lea [lea.fischer]", id: "9004" },
+          { login: "jonas.becker", label: "Becker, Jonas [jonas.becker]", id: "9003" },
+        ];
+        setCandidates(
+          all.filter((c) =>
+            `${c.label} ${c.login}`.toLowerCase().includes(query.toLowerCase()),
+          ),
+        );
+        return;
+      }
+      const response = await fetch(
+        `/api/exercises/${exerciseId}/units/${unitId}/team-search`,
+        {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            "x-achilias-connection": connection,
+          },
+          body: JSON.stringify({ query }),
+          cache: "no-store",
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        candidates?: TeamMemberCandidate[];
+      } | null;
+      if (!response.ok || !data?.candidates)
+        throw new Error(data?.error || "Member search failed.");
+      setCandidates(data.candidates);
+    } catch (caught) {
+      setCandidates([]);
+      toast.error(
+        caught instanceof Error ? caught.message : "Member search failed.",
+      );
+    } finally {
+      setSearching(false);
+    }
+  }
   async function confirmTeamChange() {
     if (!teamTarget || teamBusy) return;
     const target = teamTarget;
@@ -235,6 +286,19 @@ export function OwnSubmissionPanel({
               : current,
           );
           toast.success("Member removed in this demo");
+        } else if (target.kind === "add" && target.login) {
+          const login = target.login;
+          const display = candidates.find((c) => c.login === login)?.label.replace(/\s*\[[^\]]*\]\s*$/, "") || login;
+          setTeam((current) =>
+            current
+              ? {
+                  ...current,
+                  members: [...current.members, display],
+                  memberIds: [...(current.memberIds || []), "demo-added"],
+                }
+              : current,
+          );
+          toast.success("Member added in this demo");
         } else if (target.kind === "deleteTeam") {
           setTeam((current) =>
             current
@@ -248,8 +312,15 @@ export function OwnSubmissionPanel({
       }
       const connectionKey = connection;
       const result =
-        target.kind === "create"
-          ? await createOwnTeamAction(exerciseId, unitId, connectionKey)
+        target.kind === "add" && target.login
+          ? await addOwnTeamMemberAction(
+              exerciseId,
+              unitId,
+              target.login,
+              connectionKey,
+            )
+          : target.kind === "create"
+            ? await createOwnTeamAction(exerciseId, unitId, connectionKey)
           : target.kind === "remove" && target.memberId
             ? await removeOwnTeamMemberAction(
                 exerciseId,
@@ -261,8 +332,10 @@ export function OwnSubmissionPanel({
       if ("error" in result && result.error) throw new Error(result.error);
       setTeamTarget(null);
       toast.success(
-        target.kind === "create"
-          ? "Team created in ILIAS"
+        target.kind === "add"
+          ? "Member added in ILIAS"
+          : target.kind === "create"
+            ? "Team created in ILIAS"
           : target.kind === "remove"
             ? "Member removed in ILIAS"
             : "Team deleted in ILIAS",
@@ -526,6 +599,60 @@ export function OwnSubmissionPanel({
                 You are not in a team for this unit yet.
               </p>
             )}
+            <div className="flex flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  value={teamQuery}
+                  onChange={(event) => setTeamQuery(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void searchMembers();
+                    }
+                  }}
+                  placeholder="Search a course member by name or login…"
+                  aria-label="Search team member"
+                  className="w-full sm:max-w-xs"
+                />
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={teamQuery.trim().length < 3 || searching}
+                  onClick={() => void searchMembers()}
+                >
+                  {searching ? (
+                    <Loader2 data-icon="inline-start" className="animate-spin" />
+                  ) : (
+                    <Search data-icon="inline-start" />
+                  )}
+                  Search
+                </Button>
+              </div>
+              {candidates.length > 0 && (
+                <ul className="flex flex-col gap-1" aria-label="Member search results">
+                  {candidates.map((candidate) => (
+                    <li key={candidate.login}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="h-auto max-w-full justify-start whitespace-normal py-1.5 text-left"
+                        disabled={!writeAllowed || teamBusy}
+                        onClick={() =>
+                          setTeamTarget({
+                            kind: "add",
+                            login: candidate.login,
+                            memberName: candidate.label,
+                          })
+                        }
+                      >
+                        <UserPlus data-icon="inline-start" />
+                        {candidate.label}
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
             <div className="flex flex-wrap gap-2">
               {!team.members.length && team.canCreateTeam && (
                 <Button
@@ -770,16 +897,22 @@ export function OwnSubmissionPanel({
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {teamTarget?.kind === "create"
-                  ? "Create a team?"
+                {teamTarget?.kind === "add"
+                  ? `Add ${teamTarget.memberName || "member"}?`
+                  : teamTarget?.kind === "create"
+                    ? "Create a team?"
                   : teamTarget?.kind === "remove"
                     ? `Remove ${teamTarget.memberName || "member"}?`
                     : "Delete this team?"}
               </DialogTitle>
               <DialogDescription>
-                {teamTarget?.kind === "create"
+                {teamTarget?.kind === "add"
                   ? demo
-                    ? "This creates a team with you in this demo only."
+                    ? "This adds the member to this demo team locally."
+                    : `This adds ${teamTarget.login} to your team in ILIAS.`
+                  : teamTarget?.kind === "create"
+                    ? demo
+                      ? "This creates a team with you in this demo only."
                     : "This creates a team for this unit with you as its first member in ILIAS."
                   : teamTarget?.kind === "remove"
                     ? demo
@@ -800,20 +933,24 @@ export function OwnSubmissionPanel({
               </Button>
               <Button
                 variant={
-                  teamTarget?.kind === "create" ? "default" : "destructive"
+                  teamTarget?.kind === "create" || teamTarget?.kind === "add"
+                    ? "default"
+                    : "destructive"
                 }
                 onClick={confirmTeamChange}
                 disabled={teamBusy}
               >
                 {teamBusy ? (
                   <Loader2 data-icon="inline-start" className="animate-spin" />
-                ) : teamTarget?.kind === "create" ? (
+                ) : teamTarget?.kind === "create" || teamTarget?.kind === "add" ? (
                   <UserPlus data-icon="inline-start" />
                 ) : (
                   <Trash2 data-icon="inline-start" />
                 )}
-                {teamTarget?.kind === "create"
-                  ? "Create team"
+                {teamTarget?.kind === "add"
+                  ? "Add member"
+                  : teamTarget?.kind === "create"
+                    ? "Create team"
                   : teamTarget?.kind === "remove"
                     ? "Remove member"
                     : "Delete team"}

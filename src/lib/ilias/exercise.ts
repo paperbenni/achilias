@@ -20,6 +20,7 @@ import {
   exerciseVersion,
   formFields,
   findOwnPresentationUrl,
+  findTeamAutocompleteUrl,
   parseCreateLink,
   parseExerciseUnits,
   findPeerReviewOverviewUrl,
@@ -29,6 +30,7 @@ import {
   parsePeerReviewPeers,
   parsePeerReviewOverview,
   parseOwnTeamPage,
+  parseTeamAddForm,
   parseOwnSubmissionScreen,
   parseBulkDownloadForm,
   parseOwnDeleteForm,
@@ -2196,4 +2198,147 @@ export async function deleteOwnTeam(
       409,
     );
   return { deleted: true as const };
+}
+async function fetchTeamPageForChange(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  const { parsed } = await fetchTeamChangeContext(session, exerciseId, unitId);
+  if (!parsed.teamUrl)
+    throw new IliasError(
+      "ILIAS has not offered a team page for this unit.",
+      403,
+    );
+  const teamPage = await fetchAuthenticatedHtml(session, parsed.teamUrl);
+  return { parsed, teamPage };
+}
+
+/**
+ * Search users for team membership through the team page's recognised
+ * autocomplete endpoint. Read-only (no write gate); the endpoint URL is
+ * rediscovered and chain-validated from the fresh team page, and only the
+ * search term crosses over.
+ */
+export async function searchTeamMembers(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  term: string,
+) {
+  validIds(exerciseId, unitId);
+  const query = term.trim();
+  if (query.length < 3 || query.length > 100)
+    throw new IliasError("Type at least 3 characters to search members.", 400);
+  const { teamPage } = await fetchTeamPageForChange(session, exerciseId, unitId);
+  const autocompleteUrl = findTeamAutocompleteUrl(
+    teamPage.html,
+    teamPage.url,
+    exerciseId,
+    unitId,
+  );
+  if (!autocompleteUrl)
+    throw new IliasError(
+      "ILIAS is not offering member search here. Open the team page in ILIAS to check.",
+      409,
+    );
+  const { response } = await fetchUpstream(session, autocompleteUrl, {
+    form: new URLSearchParams({ term: query }),
+    readOnlyPost: true,
+    writeKind: "exc",
+    writeId: exerciseId,
+  });
+  let json: unknown;
+  try {
+    json = JSON.parse(await readUpstreamText(response, 256 * 1024));
+  } catch {
+    throw new IliasError(
+      "ILIAS returned an unexpected member-search response.",
+      502,
+    );
+  }
+  const items = (json as { items?: unknown }).items;
+  if (!Array.isArray(items))
+    throw new IliasError(
+      "ILIAS returned an unexpected member-search response.",
+      502,
+    );
+  const candidates: import("./exercise-types").TeamMemberCandidate[] = [];
+  for (const item of items.slice(0, 25)) {
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+    const login = typeof record.value === "string" ? record.value.trim() : "";
+    if (!login || login.length > 100 || /[\s,]/u.test(login)) continue;
+    candidates.push({
+      login,
+      label:
+        (typeof record.label === "string" && record.label.trim()) ||
+        login,
+      id: typeof record.id === "number" || typeof record.id === "string" ? String(record.id) : "",
+    });
+  }
+  return { candidates };
+}
+
+/**
+ * Add one member to the current user's team through the recognised
+ * autocomplete toolbar form. The login must come from a search candidate
+ * the user picked; verified by the team membership growing on re-read.
+ */
+export async function addOwnTeamMember(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  loginRaw: string,
+) {
+  validIds(exerciseId, unitId);
+  const login = loginRaw.trim();
+  if (!login || login.length > 100 || /[\s,]/u.test(login))
+    throw new IliasError("Invalid login.", 400);
+  requireLiveWrite(session, "exc", exerciseId);
+  const { teamPage } = await fetchTeamPageForChange(session, exerciseId, unitId);
+  const before = parseOwnTeamPage(
+    teamPage.html,
+    teamPage.url,
+    exerciseId,
+    teamPage.url,
+    unitId,
+  );
+  const form = parseTeamAddForm(
+    teamPage.html,
+    teamPage.url,
+    exerciseId,
+    unitId,
+  );
+  if (!form)
+    throw new IliasError(
+      "ILIAS is not offering member addition here. Open the team page in ILIAS to check.",
+      409,
+    );
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    if (name === "user_login" || /^cmd(?:\[|$)/i.test(name)) continue;
+    fields.append(name, value);
+  }
+  fields.set("user_login", login);
+  if (form.command) fields.append(form.command[0], form.command[1]);
+  await postForm(session, form, fields);
+  const afterPage = await fetchTeamPageForChange(session, exerciseId, unitId);
+  const after = parseOwnTeamPage(
+    afterPage.teamPage.html,
+    afterPage.teamPage.url,
+    exerciseId,
+    afterPage.teamPage.url,
+    unitId,
+  );
+  const beforeIds = new Set(before.memberIds.filter(Boolean));
+  const grew = after.memberIds.some(
+    (id) => id && !beforeIds.has(id),
+  );
+  if (!grew && !(after.members.length > before.members.length))
+    throw new IliasError(
+      "ILIAS has not confirmed this member addition (the user may already be in the team). Check the team page in ILIAS before retrying.",
+      409,
+    );
+  return { added: true as const, login };
 }

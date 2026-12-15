@@ -1736,3 +1736,77 @@ export function parseTeamRemoveForm(
   }
   return null;
 }
+const TEAM_AUTOCOMPLETE_CLASSES = [...TEAM_CLASSES, "ilRepositorySearchGUI"];
+
+/**
+ * Find the toolbar autocomplete endpoint rendered on the team page
+ * (data-source attribute or JS init string), validated to this unit's
+ * repository-search chain.
+ */
+export function findTeamAutocompleteUrl(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): string | undefined {
+  const $ = load(html);
+  const candidates: string[] = [];
+  $("[data-source]").each((_, el) => {
+    const value = $(el).attr("data-source") || "";
+    if (value.toLowerCase().includes("douserautocomplete")) candidates.push(value);
+  });
+  $("script").each((_, el) => {
+    for (const match of $(el).text().matchAll(/['"]([^'"]*douserautocomplete[^'"]*)['"]/gi))
+      candidates.push(match[1]);
+  });
+  for (const candidate of candidates) {
+    const url = upstreamLink(candidate, source);
+    if (
+      url &&
+      exerciseChainCommand(
+        url,
+        ["ilRepositorySearchGUI"],
+        ["douserautocomplete"],
+        exerciseId,
+        unitId,
+        true,
+      )
+    )
+      return url;
+  }
+  return undefined;
+}
+
+/**
+ * Recognise the team page's add-member toolbar form (user_login input +
+ * addUserFromAutoComplete submit) on the repository-search controller
+ * chain for this unit.
+ */
+export function parseTeamAddForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): ParsedForm | null {
+  const $ = load(html);
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    if (!form.find("input[name='user_login']").length) continue;
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        TEAM_AUTOCOMPLETE_CLASSES,
+        ["", "submissionscreenteam", "adduserfromautocomplete"],
+        exerciseId,
+        unitId,
+      )
+    )
+      continue;
+    const command = deleteCommandControl($, form, "adduserfromautocomplete");
+    if (!command) continue;
+    return { action, fields: formFields($, form), command };
+  }
+  return null;
+}

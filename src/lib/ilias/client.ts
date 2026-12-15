@@ -96,6 +96,10 @@ export async function fetchUpstream(
     form?: URLSearchParams;
     multipart?: FormData;
     readOnlyForm?: true;
+    /** POST that only reads (e.g. an autocomplete search): skips the
+     * live-write gate. Callers must still validate the target strictly —
+     * this never bypasses the same-instance boundary. */
+    readOnlyPost?: true;
     /** Object kind for the read-only write gate (exercises by default). */
     writeKind?: "exc" | "frm";
     /** Fallback object id when the form action carries no ref_id. */
@@ -123,6 +127,8 @@ export async function fetchUpstream(
           "This form action is not an ILIAS repository search.",
           403,
         );
+    } else if (options.readOnlyPost) {
+      // Read-only POST validated by the caller; no state changes expected.
     } else {
       const id = action.searchParams.get("ref_id") || options.writeId || "";
       requireLiveWrite(session, options.writeKind ?? "exc", id);

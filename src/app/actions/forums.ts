@@ -1,12 +1,15 @@
 "use server";
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
-import { createForumPost } from "@/lib/ilias/forum";
+import {
+  createForumPost,
+  toggleForumSubscription as toggleForumSubscriptionLive,
+} from "@/lib/ilias/forum";
 
-const errorMessage = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "Posting could not finish. Check ILIAS before retrying — your post may already be saved.";
+const errorMessage = (
+  error: unknown,
+  fallback = "Posting could not finish. Check ILIAS before retrying — your post may already be saved.",
+) => (error instanceof Error ? error.message : fallback);
 
 export async function createPost(
   forumId: string,
@@ -32,5 +35,21 @@ export async function createPost(
     return { saved: true, ...result };
   } catch (error) {
     return { error: errorMessage(error) };
+  }
+}
+
+export async function toggleForumSubscription(forumId: string, connection: string) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await toggleForumSubscriptionLive(session, forumId);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Subscription could not be updated. Check ILIAS before retrying.",
+      ),
+    };
   }
 }

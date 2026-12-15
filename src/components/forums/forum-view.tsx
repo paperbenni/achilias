@@ -9,6 +9,8 @@ import {
   ArrowLeft,
   ArrowRight,
   ArrowUpRight,
+  Bell,
+  BellOff,
   CheckCheck,
   ChevronRight,
   Info,
@@ -76,7 +78,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { createPost } from "@/app/actions/forums";
+import { createPost, toggleForumSubscription } from "@/app/actions/forums";
 import type { ForumPost } from "@/lib/ilias/forum-types";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { RefreshButton } from "@/components/navigation/refresh-button";
@@ -199,11 +201,19 @@ export function ForumView({ state }: { state: ForumState }) {
     decodeIds,
     emptyIds,
   );
+  const { value: demoSubscriptions, update: updateDemoSubscriptions } =
+    useBrowserStore(
+      "achilias:demo:forum-subscriptions",
+      "sessionStorage",
+      decodeIds,
+      emptyIds,
+    );
   const originalPostId = serverThread && state.page === 0 &&
     (order !== "newest" || (!serverThread.paginationDetected && serverThread.pages.length <= 1))
     ? (order === "newest" ? serverThread.posts.at(-1)?.id : serverThread.posts[0]?.id)
     : undefined;
   const [marking, setMarking] = useState(false);
+  const [togglingSubscription, setTogglingSubscription] = useState(false);
   const [markingPost, setMarkingPost] = useState<string | null>(null);
   const [composer, setComposer] = useState<
     { mode: "reply" | "topic"; postId?: string } | null
@@ -251,6 +261,11 @@ export function ForumView({ state }: { state: ForumState }) {
   if (!forum) return null;
   const selected = forum.topics.find((topic) => topic.id === threadId);
   const isMarked = demo && !!threadId && marked.includes(threadId);
+  const subscribed = demo
+    ? demoSubscriptions.includes(forumId)
+    : !!forum.unsubscribeUrl;
+  const subscriptionOffered =
+    demo || !!forum.subscribeUrl || !!forum.unsubscribeUrl;
   const readPostCounts = new Map<string, number>();
   for (const key of readPosts) {
     const topicId = key.split(":")[0];
@@ -387,6 +402,49 @@ export function ForumView({ state }: { state: ForumState }) {
     }
   }
 
+  async function toggleSubscription() {
+    setTogglingSubscription(true);
+    try {
+      if (demo) {
+        if (
+          !updateDemoSubscriptions((current) =>
+            subscribed
+              ? current.filter((id) => id !== forumId)
+              : [...new Set([...current, forumId])],
+          )
+        )
+          throw new Error("Your browser could not save this change.");
+        toast.success(
+          subscribed
+            ? "Unsubscribed from this forum in this demo"
+            : "Subscribed to this forum in this demo",
+        );
+      } else {
+        const result = await toggleForumSubscription(
+          forumId,
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
+        const nowSubscribed =
+          "subscribed" in result ? result.subscribed : !subscribed;
+        toast.success(
+          nowSubscribed
+            ? "Subscribed to this forum in ILIAS"
+            : "Unsubscribed from this forum in ILIAS",
+        );
+        router.refresh();
+      }
+    } catch (e) {
+      toast.error(
+        e instanceof Error
+          ? e.message
+          : "Subscription could not be updated.",
+      );
+    } finally {
+      setTogglingSubscription(false);
+    }
+  }
+
   function openComposer(target: { mode: "reply" | "topic"; postId?: string }) {
     setComposer(target);
     setComposerSubject(
@@ -484,6 +542,29 @@ export function ForumView({ state }: { state: ForumState }) {
     }
   }
 
+  const subscriptionButton = subscriptionOffered ? (
+    <Button
+      variant="outline"
+      onClick={toggleSubscription}
+      disabled={
+        togglingSubscription ||
+        marking ||
+        !!markingPost ||
+        pending ||
+        !state.writeAllowed
+      }
+      aria-pressed={subscribed}
+    >
+      {togglingSubscription ? (
+        <Loader2 data-icon="inline-start" className="animate-spin" />
+      ) : subscribed ? (
+        <BellOff data-icon="inline-start" />
+      ) : (
+        <Bell data-icon="inline-start" />
+      )}
+      {subscribed ? "Unsubscribe" : "Subscribe"}
+    </Button>
+  ) : null;
   function empty(title: string, description: string) {
     return (
       <Empty className="min-h-52 border">
@@ -501,7 +582,7 @@ export function ForumView({ state }: { state: ForumState }) {
     <div
       ref={forumRoot}
       className="flex min-w-0 flex-col gap-6"
-      aria-busy={pending || marking || !!markingPost}
+      aria-busy={pending || marking || !!markingPost || togglingSubscription}
     >
       {!state.writeAllowed && (
         <LiveWriteNotice sourceUrl={workspace.page.sourceUrl} />
@@ -565,6 +646,7 @@ export function ForumView({ state }: { state: ForumState }) {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <RefreshButton iconOnly />
+          {subscriptionButton}
           {thread ? (
             <>
               {thread.markReadUrl && !isMarked && (

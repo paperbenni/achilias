@@ -20,6 +20,10 @@ export type ForumOverview = {
   topics: ForumTopic[];
   sourceUrl: string;
   createUrl?: string;
+  /** Forum-notification action ILIAS offers here (enableForumNotification), when recognised strictly. */
+  subscribeUrl?: string;
+  /** Forum-notification action ILIAS offers here (disableForumNotification), when recognised strictly. */
+  unsubscribeUrl?: string;
   pages: ForumPageLink[];
   paginationDetected: boolean;
   recognized: boolean;
@@ -49,6 +53,9 @@ export type ForumThread = {
   sourceUrl: string;
   replyUrl?: string;
   markReadUrl?: string;
+  /** Forum-level (not thread-level) notification action offered on this page, when recognised strictly. */
+  subscribeUrl?: string;
+  unsubscribeUrl?: string;
   pages: ForumPageLink[];
   paginationDetected: boolean;
   limited: boolean;

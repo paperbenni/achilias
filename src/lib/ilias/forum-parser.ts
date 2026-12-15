@@ -86,6 +86,32 @@ function action(
     },
   )?.url;
 }
+/**
+ * ILIAS 10 forum-notification actions: enableForumNotificationObject /
+ * disableForumNotificationObject in class.ilObjForumGUI.php, linked from
+ * initHeaderAction. Strict on purpose: the command must match exactly and
+ * ref_id must be this forum; on a thread page a thr_pk, when present, must
+ * be this thread. Thread-level toggleThreadNotification is a different
+ * subscription and is deliberately not recognised here.
+ */
+function forumSubscriptionUrls(
+  $: CheerioAPI,
+  sourceUrl: string,
+  forumId: string,
+  threadId?: string,
+) {
+  const offered = (cmd: string) =>
+    targets($, "a[href], button[data-action]", sourceUrl).find(({ params }) => {
+      if ((params.get("cmd") || "").toLowerCase() !== cmd) return false;
+      if (params.get("ref_id") !== forumId) return false;
+      const thr = params.get("thr_pk");
+      return threadId ? !thr || thr === threadId : !thr;
+    })?.url;
+  return {
+    subscribeUrl: offered("enableforumnotification"),
+    unsubscribeUrl: offered("disableforumnotification"),
+  };
+}
 export function parseForumOverview(
   html: string,
   sourceUrl: string,
@@ -171,6 +197,7 @@ export function parseForumOverview(
     topics,
     sourceUrl,
     createUrl: action($, sourceUrl, ["createthread"]),
+    ...forumSubscriptionUrls($, sourceUrl, forumId),
     pages: pages($, sourceUrl),
     paginationDetected: forumPagination($).length > 0,
     recognized:
@@ -308,6 +335,12 @@ export function parseForumThread(
     sourceUrl,
     replyUrl: action($, sourceUrl, ["createtoplevelpost"], { threadId }),
     markReadUrl: markRead?.url,
+    ...forumSubscriptionUrls(
+      $,
+      sourceUrl,
+      new URL(sourceUrl).searchParams.get("ref_id") || "",
+      threadId,
+    ),
     pages: pages($, sourceUrl, threadId),
     paginationDetected: forumPagination($).length > 0,
     limited: targets($, "a[href], button[data-action]", sourceUrl).some(

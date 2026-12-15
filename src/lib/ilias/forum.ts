@@ -390,6 +390,29 @@ export async function markForumPostRead(
   await fetchAuthenticatedHtml(session, post.markReadUrl);
 }
 
+/**
+ * Toggle this forum's notification subscription through the action ILIAS
+ * offers on a fresh forum page (enableForumNotification /
+ * disableForumNotification, both plain GETs in ILIAS 10). Like mark-read,
+ * the action is rediscovered per call and never guessed or retried; the
+ * write gate runs before any upstream request.
+ */
+export async function toggleForumSubscription(session: Session, forumId: string) {
+  if (!validObjectId(forumId)) throw new IliasError("Invalid forum.", 400);
+  requireLiveWrite(session, "frm", forumId);
+  // Mutations always rediscover the authorized action from a fresh ILIAS page.
+  const { forum } = await fetchForum(session, forumId);
+  const unsubscribeUrl = forum.unsubscribeUrl;
+  const url = unsubscribeUrl ?? forum.subscribeUrl;
+  if (!url)
+    throw new IliasError(
+      "ILIAS has not offered a subscribe or unsubscribe action for this forum. Refresh to see its current status, or open the forum in ILIAS.",
+      409,
+    );
+  await fetchAuthenticatedHtml(session, url);
+  return { subscribed: !unsubscribeUrl };
+}
+
 function escapeHtml(text: string) {
   return text
     .replace(/&/g, "&amp;")

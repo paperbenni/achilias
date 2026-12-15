@@ -52,6 +52,7 @@ import {
 import { OriginalLink } from "@/components/navigation/original-link";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { useBrowserStore } from "@/hooks/use-browser-store";
+import { useBusyAction } from "@/hooks/use-busy-action";
 import { parentCrumb, workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
 import {
   assessSubmission,
@@ -105,9 +106,10 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   const [assessment, setAssessment] = useState<Submission | null>(null);
   const [feedback, setFeedback] = useState<Submission | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const [bulkBusy, setBulkBusy] = useState(false);
+  const { run: runBusy, isBusy } = useBusyAction();
+  const bulkBusy = isBusy("bulk");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
-  const [deletingUnit, setDeletingUnit] = useState(false);
+  const deletingUnit = isBusy("delete-unit");
   const [deletedDemoUnits, setDeletedDemoUnits] = useState<string[]>([]);
   const units = new Map(state.units.map((unit) => [unit.id, unit]));
   if (demo) for (const id of deletedDemoUnits) units.delete(id);
@@ -174,8 +176,8 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       throw new Error("Your browser could not save this demo change.");
   }
   async function confirmBulkDownload() {
-    if (!unitId || bulkBusy) return;
-    setBulkBusy(true);
+    if (!unitId) return;
+    await runBusy("bulk", async () => {
     try {
       if (demo) {
         setBulkOpen(false);
@@ -195,15 +197,14 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       toast.error(
         errorMessage(caught, "The bulk download could not be requested. Check ILIAS before retrying."),
       );
-    } finally {
-      setBulkBusy(false);
     }
+    });
   }
   async function confirmDeleteUnit() {
-    if (!deleteTarget || deletingUnit) return;
+    if (!deleteTarget) return;
     const target = units.get(deleteTarget);
     if (!target) return;
-    setDeletingUnit(true);
+    await runBusy("delete-unit", async () => {
     try {
       if (demo) {
         setDeletedDemoUnits((current) => [...current, target.id]);
@@ -226,9 +227,8 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       toast.error(
         errorMessage(caught, "The unit could not be deleted. Check ILIAS before retrying."),
       );
-    } finally {
-      setDeletingUnit(false);
     }
+    });
   }
   async function saveUnit(input: UnitInput) {
     const problem = unitProblem(input);

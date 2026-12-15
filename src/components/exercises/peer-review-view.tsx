@@ -29,6 +29,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { savePeerReviewAction } from "@/app/actions/exercises";
+import { useBusyAction } from "@/hooks/use-busy-action";
 import {
   exerciseHref,
   type PeerReviewState,
@@ -41,7 +42,8 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries((state.form?.fields || []).map((f) => [f.name, f.value])),
   );
-  const [saving, setSaving] = useState(false);
+  const { run, isBusy } = useBusyAction();
+  const saving = isBusy("save");
   const [fileSelections, setFileSelections] = useState<Record<string, File | null>>({});
   const [deleteExisting, setDeleteExisting] = useState<Record<string, boolean>>({});
   const [savedNote, setSavedNote] = useState("");
@@ -50,9 +52,10 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
     `/exercises/${state.exerciseId}/units/${state.unitId}/peer-review?peer=${peerId}${demo ? "&demo=1" : ""}`;
 
   async function save() {
-    if (!state.peerId || saving) return;
-    setSaving(true);
+    const peerId = state.peerId;
+    if (!peerId) return;
     setSavedNote("");
+    await run("save", async () => {
     try {
       if (demo) {
         setSavedNote("Saved in this demo only; nothing was sent to ILIAS.");
@@ -62,7 +65,7 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
       const result = await savePeerReviewAction(
         state.exerciseId,
         state.unitId,
-        state.peerId,
+        peerId,
         values,
         connection,
         Object.entries(fileSelections).flatMap(([field, file]) =>
@@ -80,9 +83,8 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
       toast.error(
         errorMessage(e, "The peer review could not be saved. Check ILIAS before retrying."),
       );
-    } finally {
-      setSaving(false);
     }
+    });
   }
 
   return (

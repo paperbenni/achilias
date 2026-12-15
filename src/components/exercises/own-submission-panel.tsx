@@ -3,6 +3,7 @@ import { errorMessage } from "@/lib/error-message";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
+import { useBusyAction } from "@/hooks/use-busy-action";
 import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Search, Trash2, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -82,11 +83,12 @@ export function OwnSubmissionPanel({
     memberName?: string;
     login?: string;
   } | null>(null);
-  const [teamBusy, setTeamBusy] = useState(false);
+  const { run: runBusy, isBusy } = useBusyAction();
+  const teamBusy = isBusy("team-change");
   const [teamQuery, setTeamQuery] = useState("");
   const [candidates, setCandidates] = useState<TeamMemberCandidate[]>([]);
-  const [searching, setSearching] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const searching = isBusy("team-search");
+  const deleting = isBusy("delete-file");
   const inputRef = useRef<HTMLInputElement>(null);
   // Reset local upload state when the server panel prop is refreshed.
   const [prevPanel, setPrevPanel] = useState(panel);
@@ -204,8 +206,8 @@ export function OwnSubmissionPanel({
   }
   async function searchMembers() {
     const query = teamQuery.trim();
-    if (query.length < 3 || searching) return;
-    setSearching(true);
+    if (query.length < 3) return;
+    await runBusy("team-search", async () => {
     try {
       if (demo) {
         const all: TeamMemberCandidate[] = [
@@ -243,14 +245,13 @@ export function OwnSubmissionPanel({
       toast.error(
         errorMessage(caught, "Member search failed."),
       );
-    } finally {
-      setSearching(false);
     }
+    });
   }
   async function confirmTeamChange() {
-    if (!teamTarget || teamBusy) return;
+    if (!teamTarget) return;
     const target = teamTarget;
-    setTeamBusy(true);
+    await runBusy("team-change", async () => {
     try {
       if (demo) {
         if (target.kind === "create") {
@@ -340,14 +341,13 @@ export function OwnSubmissionPanel({
       toast.error(
         errorMessage(caught, "The team change could not finish. Check ILIAS before retrying."),
       );
-    } finally {
-      setTeamBusy(false);
     }
+    });
   }
   async function confirmDelete() {
     const target = deleteTarget;
-    if (!target || deleting) return;
-    setDeleting(true);
+    if (!target) return;
+    await runBusy("delete-file", async () => {
     try {
       if (demo) {
         setFiles((current) => current.filter((file) => file.id !== target.id));
@@ -392,9 +392,8 @@ export function OwnSubmissionPanel({
       toast.error(
         errorMessage(caught, "The file could not be deleted. Check ILIAS before retrying."),
       );
-    } finally {
-      setDeleting(false);
     }
+    });
   }
   function onZipUpload() {
     if (!zipFile || pending) return;

@@ -1,6 +1,7 @@
 "use client";
 import { errorMessage } from "@/lib/error-message";
 import { usePageShortcuts } from "@/hooks/use-page-shortcuts";
+import { useBusyAction } from "@/hooks/use-busy-action";
 import { LiveWriteNotice } from "@/components/navigation/live-write-notice";
 import { Fragment, useRef, useState, useTransition } from "react";
 import Link from "next/link";
@@ -201,18 +202,21 @@ export function ForumView({ state }: { state: ForumState }) {
   } | null>(null);
   const [censorComment, setCensorComment] = useState("");
   const [censoredDemoPosts, setCensoredDemoPosts] = useState<string[]>([]);
-  const [moderationBusy, setModerationBusy] = useState(false);
+  const { run: runBusy, isBusy, busyKeys } = useBusyAction();
+  const moderationBusy = isBusy("moderation");
   const [deletedDemoPosts, setDeletedDemoPosts] = useState<string[]>([]);
-  const [marking, setMarking] = useState(false);
-  const [togglingSubscription, setTogglingSubscription] = useState(false);
-  const [markingPost, setMarkingPost] = useState<string | null>(null);
+  const marking = isBusy("mark-thread");
+  const togglingSubscription = isBusy("subscribe");
+  const markingPost =
+    [...busyKeys].find((key) => key.startsWith("post:"))?.slice("post:".length) ??
+    null;
   const [composer, setComposer] = useState<
     { mode: "reply" | "topic"; postId?: string } | null
   >(null);
   const [composerSubject, setComposerSubject] = useState("");
   const [composerMessage, setComposerMessage] = useState("");
   const [composerFiles, setComposerFiles] = useState<File[]>([]);
-  const [posting, setPosting] = useState(false);
+  const posting = isBusy("composer");
   const [localPosts, setLocalPosts] = useState<ForumPost[]>([]);
   // Demo topics created in this tab live in session storage; the server
   // returns an empty shell thread for them (see getForumState).
@@ -328,7 +332,7 @@ export function ForumView({ state }: { state: ForumState }) {
     );
   async function markRead() {
     if (!thread) return;
-    setMarking(true);
+    await runBusy("mark-thread", async () => {
     try {
       if (demo) {
         if (!updateMarked((current) => [...new Set([...current, thread.id])]))
@@ -357,14 +361,13 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.error(
         errorMessage(e, "Could not update read status."),
       );
-    } finally {
-      setMarking(false);
     }
+    });
   }
 
   async function markPostUnread(postId: string) {
     if (!thread) return;
-    setMarkingPost(postId);
+    await runBusy(`post:${postId}`, async () => {
     try {
       if (demo) {
         const key = postReadKey(thread.id, postId);
@@ -387,15 +390,14 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.error(
         errorMessage(e, "Could not update read status."),
       );
-    } finally {
-      setMarkingPost(null);
     }
+    });
   }
 
   async function confirmModeration() {
     if (!moderationTarget || moderationBusy || !thread) return;
     const { kind, postId } = moderationTarget;
-    setModerationBusy(true);
+    await runBusy("moderation", async () => {
     try {
       if (demo) {
         if (kind === "delete")
@@ -456,13 +458,12 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.error(
         errorMessage(caught, "The moderation action could not finish. Check ILIAS before retrying."),
       );
-    } finally {
-      setModerationBusy(false);
     }
+    });
   }
   async function markPostRead(postId: string) {
     if (!thread) return;
-    setMarkingPost(postId);
+    await runBusy(`post:${postId}`, async () => {
     try {
       if (demo) {
         const key = postReadKey(thread.id, postId);
@@ -494,13 +495,12 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.error(
         errorMessage(e, "Could not update read status."),
       );
-    } finally {
-      setMarkingPost(null);
     }
+    });
   }
 
   async function toggleSubscription() {
-    setTogglingSubscription(true);
+    await runBusy("subscribe", async () => {
     try {
       if (demo) {
         if (
@@ -535,9 +535,8 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.error(
         errorMessage(e, "Subscription could not be updated."),
       );
-    } finally {
-      setTogglingSubscription(false);
     }
+    });
   }
 
   function openComposer(target: { mode: "reply" | "topic"; postId?: string }) {
@@ -566,7 +565,7 @@ export function ForumView({ state }: { state: ForumState }) {
     const subject = composerSubject.replace(/\s+/g, " ").trim();
     const message = composerMessage.trim();
     if (!subject || !message) return;
-    setPosting(true);
+    await runBusy("composer", async () => {
     try {
       if (demo) {
         const parentPost = composer.postId
@@ -637,9 +636,8 @@ export function ForumView({ state }: { state: ForumState }) {
       }
     } catch (e) {
       toast.error(errorMessage(e, "Could not post."));
-    } finally {
-      setPosting(false);
     }
+    });
   }
 
   const subscriptionButton = subscriptionOffered ? (

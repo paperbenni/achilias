@@ -18,38 +18,20 @@ import { crumbFor, demoHref } from "./nav-items";
 import { useNavigationTrail } from "./navigation-trail";
 import { RepositoryLocation } from "./repository-location";
 import { workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
-import type { ItemListProps } from "./item-list";
 import { useLibrary } from "@/hooks/use-library";
-import { mergeItems } from "@/lib/ilias/library";
+import { useWorkspaceItems } from "@/hooks/use-workspace-items";
+import { WorkspaceBreadcrumb } from "./workspace-breadcrumb";
 import {
-  isExternalItem,
-  isFileItem,
-  itemOpenHref,
-  isSupportedItemType,
-  isNavigableItem,
   itemKey,
-  itemHref,
   typeNames,
 } from "@/lib/ilias/items";
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   ArrowUpRight,
-  Bookmark,
-  ChevronRight,
   CircleHelp,
-  Award,
-  BookOpen,
-  CalendarDays,
-  GraduationCap,
-  Mail,
-  Home,
-  LayoutDashboard,
   Search,
-  Settings2,
-  type LucideIcon,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -257,20 +239,48 @@ export function WorkspaceView({
 }) {
   const resourceRoot = useRef<HTMLDivElement>(null);
   useResourceShortcuts(resourceRoot, ["home", "courses", "saved", "browse"].includes(view) && data.mode !== "disconnected");
-  const router = useRouter();
   const { searchOpen, setSearchOpen, setConnectOpen } = useWorkspaceShell();
   const [query, setQuery] = useState("");
   const [layout, setLayout] = useState("grid");
+  const libraryState = useLibrary(data);
   const {
     library: local,
     ready: localReady,
     toggleSave,
-    remember,
     clear,
-  } = useLibrary(data);
+  } = libraryState;
   const [selected, setSelected] = useState<Item | null>(null);
   const demo = data.mode === "demo";
-  const breadcrumbNav = useRef<HTMLElement>(null);
+  const source = data.page.sourceUrl;
+  const listingPage = data.page.page ?? 0;
+  const offeredListingPages = data.page.pages;
+  const visibleListingPages =
+    view === "browse" && objectType && objectId && offeredListingPages?.length
+      ? [...new Set([listingPage, ...offeredListingPages])].sort(
+          (a, b) => a - b,
+        )
+      : undefined;
+  const {
+    pageItems,
+    allItems,
+    items,
+    courses,
+    rest,
+    unsupported,
+    itemListProps,
+    openItem,
+    rememberItem,
+  } = useWorkspaceItems({
+    data,
+    view,
+    demo,
+    layout,
+    query,
+    library: libraryState,
+    setSearchOpen,
+    onSelectUnavailable: setSelected,
+  });
+
   const repositoryCrumbs = useMemo(
     () => view === "browse" || view === "forum" || view === "exercise" || view === "object"
       ? workspaceCrumbs(data.page, demo)
@@ -301,19 +311,6 @@ export function WorkspaceView({
   });
   const parent = navigation.back;
   useEffect(() => {
-    const nav = breadcrumbNav.current;
-    if (!nav) return;
-    // Deep repository paths should scroll, not squeeze labels to zero width.
-    // Keep the current page visible after navigation and viewport changes.
-    const showCurrent = () => {
-      nav.scrollLeft = nav.scrollWidth;
-    };
-    showCurrent();
-    const observer = new ResizeObserver(showCurrent);
-    observer.observe(nav);
-    return () => observer.disconnect();
-  }, [data.page.title, data.page.breadcrumbs, view]);
-  useEffect(() => {
     if (data.mode === "disconnected") return;
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key === "k") {
@@ -324,85 +321,6 @@ export function WorkspaceView({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [data.mode, setSearchOpen]);
-  function contextualItem(item: Item) {
-    const onPage = data.page.items.some(
-      (pageItem) => itemKey(pageItem) === itemKey(item),
-    );
-    return item.context || view !== "browse" || !onPage
-      ? item
-      : { ...item, context: data.page.title };
-  }
-  function rememberItem(item: Item) {
-    remember(contextualItem(item));
-  }
-  function openItem(item: Item) {
-    const enriched = contextualItem(item);
-    setSearchOpen(false);
-    if (!enriched.available) {
-      setSelected(enriched);
-      return;
-    }
-    remember(enriched);
-    if (isExternalItem(enriched) || isFileItem(enriched)) {
-      window.open(
-        itemOpenHref(enriched, demo),
-        "_blank",
-        "noopener,noreferrer",
-      );
-    } else if (isNavigableItem(enriched)) {
-      router.push(itemHref(enriched, demo));
-    } else {
-      setSelected(enriched);
-    }
-  }
-  const pageItems = useMemo(
-    () =>
-      view === "browse"
-        ? data.page.items.map((item) =>
-            item.context === data.page.title
-              ? { ...item, context: undefined }
-              : item,
-          )
-        : data.page.items,
-    [data.page.items, data.page.title, view],
-  );
-  const allItems = useMemo(
-    () => mergeItems(pageItems, local.saved, local.recent),
-    [pageItems, local],
-  );
-  const normalizedFilter = query.toLowerCase();
-  const items = (view === "saved" ? local.saved : pageItems).filter((item) =>
-    `${item.title} ${item.description} ${item.meta} ${item.context || ""}`
-      .toLowerCase()
-      .includes(normalizedFilter),
-  );
-  const courses = items.filter(
-    (item) => item.type === "crs" || item.type === "grp",
-  );
-  const rest = items.filter(
-    (item) => item.type !== "crs" && item.type !== "grp",
-  );
-  const unsupported = pageItems.filter(
-    (item) => !isSupportedItemType(item.type),
-  );
-  const source = data.page.sourceUrl;
-  const listingPage = data.page.page ?? 0;
-  const offeredListingPages = data.page.pages;
-  const visibleListingPages =
-    view === "browse" && objectType && objectId && offeredListingPages?.length
-      ? [...new Set([listingPage, ...offeredListingPages])].sort(
-          (a, b) => a - b,
-        )
-      : undefined;
-  const itemListProps: ItemListProps = {
-    layout,
-    saved: local.saved,
-    demo,
-    connection: data.storageKey,
-    onOpen: openItem,
-    onVisit: rememberItem,
-    onToggleSave: toggleSave,
-  };
   const renderEmpty = (
     title = "No items found",
     description = "Check the original ILIAS page if you expected items.",
@@ -432,94 +350,12 @@ export function WorkspaceView({
         <header className="flex h-14 shrink-0 items-center justify-between gap-4 border-b px-5 lg:px-10">
           <div className="flex min-w-0 items-center gap-3">
             <SidebarTrigger className="md:hidden" />
-            <nav
-              ref={breadcrumbNav}
-              aria-label="Breadcrumb"
-              tabIndex={0}
-              className="min-w-0 overflow-x-auto"
-            >
-              <ol className="flex w-max items-center gap-3">
-                <li className="flex shrink-0 items-center gap-3">
-                  <LayoutDashboard
-                    className="size-3.5 shrink-0 text-muted-foreground"
-                    aria-hidden="true"
-                  />
-                  <Link
-                    prefetch={demo}
-                    href={demoHref("/", demo)}
-                    className="text-sm text-muted-foreground transition-colors hover:text-foreground"
-                  >
-                    Workspace
-                  </Link>
-                </li>
-                {crumbs.length ? (
-                  crumbs.map((crumb, index) => {
-                    const current = index === crumbs.length - 1;
-                    return (
-                      <li
-                        key={`${crumb.title}-${index}`}
-                        aria-current={current ? "page" : undefined}
-                        className="flex shrink-0 items-center gap-3"
-                      >
-                        <ChevronRight
-                          className="size-3 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                        {current || !crumb.href ? (
-                          <span
-                            className={`max-w-[40vw] truncate text-sm sm:max-w-96 ${current ? "font-medium" : "text-muted-foreground"}`}
-                          >
-                            {crumb.title}
-                          </span>
-                        ) : (
-                          <Link
-                            prefetch={demo}
-                            href={crumb.href}
-                            className="max-w-64 truncate text-sm text-muted-foreground transition-colors hover:text-foreground"
-                          >
-                            {crumb.title}
-                          </Link>
-                        )}
-                      </li>
-                    );
-                  })
-                ) : (
-                  <>
-                    <li aria-hidden="true" className="flex items-center">
-                      <ChevronRight className="size-3 shrink-0 text-muted-foreground" />
-                    </li>
-                    <li
-                      aria-current="page"
-                      className="flex min-w-0 items-center gap-3"
-                    >
-                      {(() => {
-                        const FallbackIcon: LucideIcon =
-                          (
-                            {
-                              home: Home,
-                              saved: Bookmark,
-                              settings: Settings2,
-                              calendar: CalendarDays,
-                              mail: Mail,
-                              grades: Award,
-                              object: BookOpen,
-                            } as Partial<Record<WorkspaceViewName, LucideIcon>>
-                          )[view] ?? GraduationCap;
-                        return (
-                          <FallbackIcon
-                            className="size-3.5 shrink-0 text-muted-foreground"
-                            aria-hidden="true"
-                          />
-                        );
-                      })()}
-                      <span className="truncate text-sm font-medium">
-                        {crumbFor(view, data.page.title)}
-                      </span>
-                    </li>
-                  </>
-                )}
-              </ol>
-            </nav>
+            <WorkspaceBreadcrumb
+              crumbs={crumbs}
+              view={view}
+              pageTitle={data.page.title}
+              demo={demo}
+            />
           </div>
           <div className="flex shrink-0 items-center gap-3">
             {locationAncestors.length > 0 && (

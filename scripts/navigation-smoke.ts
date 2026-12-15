@@ -146,7 +146,7 @@ try {
     "Disconnect did not clear the document/router cache",
   );
   await app
-    .getByRole("link", { name: "Features & connection", exact: true })
+    .getByRole("link", { name: "See supported features", exact: true })
     .click();
   await app
     .getByRole("heading", { name: "Features & connection", exact: true })

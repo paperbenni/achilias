@@ -1,7 +1,6 @@
 "use client";
 import { errorMessage } from "@/lib/error-message";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { useBusyAction } from "@/hooks/use-busy-action";
 import { useSyncedState } from "@/hooks/use-synced-state";
@@ -76,7 +75,6 @@ export function OwnSubmissionPanel({
   const [zipFile, setZipFile] = useState<File | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<OwnSubmissionFile | null>(null);
-  const router = useRouter();
   const [team, setTeam] = useSyncedState(panel, (p) => p.team);
   const [teamTarget, setTeamTarget] = useState<{
     kind: "create" | "remove" | "deleteTeam" | "add";
@@ -84,7 +82,7 @@ export function OwnSubmissionPanel({
     memberName?: string;
     login?: string;
   } | null>(null);
-  const { run: runBusy, isBusy } = useBusyAction();
+  const { runAction, isBusy } = useBusyAction();
   const teamBusy = isBusy("team-change");
   const [teamQuery, setTeamQuery] = useState("");
   const [candidates, setCandidates] = useState<TeamMemberCandidate[]>([]);
@@ -200,8 +198,11 @@ export function OwnSubmissionPanel({
   async function searchMembers() {
     const query = teamQuery.trim();
     if (query.length < 3) return;
-    await runBusy("team-search", async () => {
-    try {
+    await runAction({
+      busyKey: "team-search",
+      errorFallback: "Member search failed.",
+      closeOnError: () => setCandidates([]),
+      task: async () => {
       if (demo) {
         const all: TeamMemberCandidate[] = [
           { login: "lea.fischer", label: "Fischer, Lea [lea.fischer]", id: "9004" },
@@ -233,19 +234,19 @@ export function OwnSubmissionPanel({
       if (!response.ok || !data?.candidates)
         throw new Error(data?.error || "Member search failed.");
       setCandidates(data.candidates);
-    } catch (caught) {
-      setCandidates([]);
-      toast.error(
-        errorMessage(caught, "Member search failed."),
-      );
-    }
+      },
     });
   }
   async function confirmTeamChange() {
     if (!teamTarget) return;
     const target = teamTarget;
-    await runBusy("team-change", async () => {
-    try {
+    await runAction({
+      busyKey: "team-change",
+      errorFallback:
+        "The team change could not finish. Check ILIAS before retrying.",
+      closeOnError: () => setTeamTarget(null),
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         if (target.kind === "create") {
           setTeam((current) =>
@@ -328,20 +329,18 @@ export function OwnSubmissionPanel({
             ? "Member removed in ILIAS"
             : "Team deleted in ILIAS",
       );
-      router.refresh();
-    } catch (caught) {
-      setTeamTarget(null);
-      toast.error(
-        errorMessage(caught, "The team change could not finish. Check ILIAS before retrying."),
-      );
-    }
+      }
     });
   }
   async function confirmDelete() {
     const target = deleteTarget;
     if (!target) return;
-    await runBusy("delete-file", async () => {
-    try {
+    await runAction({
+      busyKey: "delete-file",
+      errorFallback:
+        "The file could not be deleted. Check ILIAS before retrying.",
+      closeOnError: () => setDeleteTarget(null),
+      task: async () => {
       if (demo) {
         setFiles((current) => current.filter((file) => file.id !== target.id));
         setMaxFiles((current) =>
@@ -380,12 +379,7 @@ export function OwnSubmissionPanel({
       }
       setDeleteTarget(null);
       toast.success("File deleted in ILIAS");
-    } catch (caught) {
-      setDeleteTarget(null);
-      toast.error(
-        errorMessage(caught, "The file could not be deleted. Check ILIAS before retrying."),
-      );
-    }
+      },
     });
   }
   function onZipUpload() {

@@ -1,5 +1,4 @@
 "use client";
-import { errorMessage } from "@/lib/error-message";
 import { LiveWriteNotice } from "@/components/navigation/live-write-notice";
 import { useState } from "react";
 import Link from "next/link";
@@ -106,7 +105,7 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   const [assessment, setAssessment] = useState<Submission | null>(null);
   const [feedback, setFeedback] = useState<Submission | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
-  const { run: runBusy, isBusy } = useBusyAction();
+  const { runAction, isBusy } = useBusyAction();
   const bulkBusy = isBusy("bulk");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const deletingUnit = isBusy("delete-unit");
@@ -177,57 +176,55 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   }
   async function confirmBulkDownload() {
     if (!unitId) return;
-    await runBusy("bulk", async () => {
-    try {
-      if (demo) {
+    await runAction({
+      busyKey: "bulk",
+      errorFallback:
+        "The bulk download could not be requested. Check ILIAS before retrying.",
+      closeOnError: () => setBulkOpen(false),
+      task: async () => {
+        if (demo) {
+          setBulkOpen(false);
+          toast.success("Demo: bulk ZIP request noted locally; nothing was sent to ILIAS.");
+          return;
+        }
+        const result = await requestBulkDownloadAction(
+          exerciseId,
+          unitId,
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
         setBulkOpen(false);
-        toast.success("Demo: bulk ZIP request noted locally; nothing was sent to ILIAS.");
-        return;
-      }
-      const result = await requestBulkDownloadAction(
-        exerciseId,
-        unitId,
-        workspace.storageKey || "",
-      );
-      if ("error" in result && result.error) throw new Error(result.error);
-      setBulkOpen(false);
-      toast.success("Bulk ZIP requested in ILIAS — download it from the Notification Centre there when ready.");
-    } catch (caught) {
-      setBulkOpen(false);
-      toast.error(
-        errorMessage(caught, "The bulk download could not be requested. Check ILIAS before retrying."),
-      );
-    }
+        toast.success("Bulk ZIP requested in ILIAS — download it from the Notification Centre there when ready.");
+      },
     });
   }
   async function confirmDeleteUnit() {
     if (!deleteTarget) return;
     const target = units.get(deleteTarget);
     if (!target) return;
-    await runBusy("delete-unit", async () => {
-    try {
-      if (demo) {
-        setDeletedDemoUnits((current) => [...current, target.id]);
+    await runAction({
+      busyKey: "delete-unit",
+      errorFallback:
+        "The unit could not be deleted. Check ILIAS before retrying.",
+      closeOnError: () => setDeleteTarget(null),
+      refresh: demo ? "none" : "client",
+      task: async () => {
+        if (demo) {
+          setDeletedDemoUnits((current) => [...current, target.id]);
+          setDeleteTarget(null);
+          toast.success("Unit removed from this demo");
+          return;
+        }
+        const result = await deleteExerciseUnitAction(
+          exerciseId,
+          target.id,
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error)
+          throw new Error(result.error);
         setDeleteTarget(null);
-        toast.success("Unit removed from this demo");
-        return;
-      }
-      const result = await deleteExerciseUnitAction(
-        exerciseId,
-        target.id,
-        workspace.storageKey || "",
-      );
-      if ("error" in result && result.error)
-        throw new Error(result.error);
-      setDeleteTarget(null);
-      toast.success("Unit deleted in ILIAS");
-      router.refresh();
-    } catch (caught) {
-      setDeleteTarget(null);
-      toast.error(
-        errorMessage(caught, "The unit could not be deleted. Check ILIAS before retrying."),
-      );
-    }
+        toast.success("Unit deleted in ILIAS");
+      },
     });
   }
   async function saveUnit(input: UnitInput) {

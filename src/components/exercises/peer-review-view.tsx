@@ -1,9 +1,7 @@
 "use client";
 
-import { errorMessage } from "@/lib/error-message";
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { ArrowLeft, CheckCircle2, Loader2, PenLine, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -36,13 +34,12 @@ import {
 } from "@/lib/ilias/exercise-types";
 
 export function PeerReviewView({ state }: { state: PeerReviewState }) {
-  const router = useRouter();
   const demo = state.workspace.mode === "demo";
   const connection = state.workspace.storageKey || "";
   const [values, setValues] = useState<Record<string, string>>(() =>
     Object.fromEntries((state.form?.fields || []).map((f) => [f.name, f.value])),
   );
-  const { run, isBusy } = useBusyAction();
+  const { runAction, isBusy } = useBusyAction();
   const saving = isBusy("save");
   const [fileSelections, setFileSelections] = useState<Record<string, File | null>>({});
   const [deleteExisting, setDeleteExisting] = useState<Record<string, boolean>>({});
@@ -55,35 +52,34 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
     const peerId = state.peerId;
     if (!peerId) return;
     setSavedNote("");
-    await run("save", async () => {
-    try {
-      if (demo) {
-        setSavedNote("Saved in this demo only; nothing was sent to ILIAS.");
-        toast.success("Peer review saved in this demo");
-        return;
-      }
-      const result = await savePeerReviewAction(
-        state.exerciseId,
-        state.unitId,
-        peerId,
-        values,
-        connection,
-        Object.entries(fileSelections).flatMap(([field, file]) =>
-          file ? [{ field, file }] : [],
-        ),
-        Object.entries(deleteExisting)
-          .filter(([, checked]) => checked)
-          .map(([field]) => field),
-      );
-      if ("error" in result && result.error) throw new Error(result.error);
-      setSavedNote("Saved and verified in ILIAS.");
-      toast.success("Peer review saved in ILIAS");
-      router.refresh();
-    } catch (e) {
-      toast.error(
-        errorMessage(e, "The peer review could not be saved. Check ILIAS before retrying."),
-      );
-    }
+    await runAction({
+      busyKey: "save",
+      errorFallback:
+        "The peer review could not be saved. Check ILIAS before retrying.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
+        if (demo) {
+          setSavedNote("Saved in this demo only; nothing was sent to ILIAS.");
+          toast.success("Peer review saved in this demo");
+          return;
+        }
+        const result = await savePeerReviewAction(
+          state.exerciseId,
+          state.unitId,
+          peerId,
+          values,
+          connection,
+          Object.entries(fileSelections).flatMap(([field, file]) =>
+            file ? [{ field, file }] : [],
+          ),
+          Object.entries(deleteExisting)
+            .filter(([, checked]) => checked)
+            .map(([field]) => field),
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
+        setSavedNote("Saved and verified in ILIAS.");
+        toast.success("Peer review saved in ILIAS");
+      },
     });
   }
 

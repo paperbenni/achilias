@@ -1,5 +1,4 @@
 "use client";
-import { errorMessage } from "@/lib/error-message";
 import { usePageShortcuts } from "@/hooks/use-page-shortcuts";
 import { useBusyAction } from "@/hooks/use-busy-action";
 import { LiveWriteNotice } from "@/components/navigation/live-write-notice";
@@ -236,7 +235,7 @@ export function ForumView({ state }: { state: ForumState }) {
   } | null>(null);
   const [censorComment, setCensorComment] = useState("");
   const [censoredDemoPosts, setCensoredDemoPosts] = useState<string[]>([]);
-  const { run: runBusy, isBusy, busyKeys } = useBusyAction();
+  const { runAction, isBusy, busyKeys } = useBusyAction();
   const moderationBusy = isBusy("moderation");
   const [deletedDemoPosts, setDeletedDemoPosts] = useState<string[]>([]);
   const marking = isBusy("mark-thread");
@@ -353,8 +352,11 @@ export function ForumView({ state }: { state: ForumState }) {
     );
   async function markRead() {
     if (!thread) return;
-    await runBusy("mark-thread", async () => {
-    try {
+    await runAction({
+      busyKey: "mark-thread",
+      errorFallback: "Could not update read status.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         if (!updateMarked((current) => [...new Set([...current, thread.id])]))
           throw new Error("Your browser could not save this change.");
@@ -373,23 +375,21 @@ export function ForumView({ state }: { state: ForumState }) {
         };
         if (!response.ok)
           throw new Error(body.error || "Could not update read status.");
-        router.refresh();
       }
       toast.success(
         demo ? "Marked read in this demo" : "Discussion marked read in ILIAS",
       );
-    } catch (e) {
-      toast.error(
-        errorMessage(e, "Could not update read status."),
-      );
-    }
+      },
     });
   }
 
   async function markPostUnread(postId: string) {
     if (!thread) return;
-    await runBusy(`post:${postId}`, async () => {
-    try {
+    await runAction({
+      busyKey: `post:${postId}`,
+      errorFallback: "Could not update read status.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         const key = postReadKey(thread.id, postId);
         if (!updateReadPosts((current) => current.filter((k) => k !== key)))
@@ -404,22 +404,22 @@ export function ForumView({ state }: { state: ForumState }) {
           workspace.storageKey || "",
         );
         if ("error" in result && result.error) throw new Error(result.error);
-        router.refresh();
         toast.success("Post marked unread in ILIAS");
       }
-    } catch (e) {
-      toast.error(
-        errorMessage(e, "Could not update read status."),
-      );
-    }
+      },
     });
   }
 
   async function confirmModeration() {
     if (!moderationTarget || moderationBusy || !thread) return;
     const { kind, postId } = moderationTarget;
-    await runBusy("moderation", async () => {
-    try {
+    await runAction({
+      busyKey: "moderation",
+      errorFallback:
+        "The moderation action could not finish. Check ILIAS before retrying.",
+      closeOnError: () => setModerationTarget(null),
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         if (kind === "delete")
           setDeletedDemoPosts((current) => [...current, postId]);
@@ -457,7 +457,6 @@ export function ForumView({ state }: { state: ForumState }) {
             ? "Post censored in ILIAS"
             : "Censorship revoked in ILIAS",
         );
-        router.refresh();
         return;
       }
       const action = kind === "activate" ? activateForumPost : deleteForumPost;
@@ -473,19 +472,16 @@ export function ForumView({ state }: { state: ForumState }) {
       toast.success(
         kind === "activate" ? "Post activated in ILIAS" : "Post deleted in ILIAS",
       );
-      router.refresh();
-    } catch (caught) {
-      setModerationTarget(null);
-      toast.error(
-        errorMessage(caught, "The moderation action could not finish. Check ILIAS before retrying."),
-      );
-    }
+      },
     });
   }
   async function markPostRead(postId: string) {
     if (!thread) return;
-    await runBusy(`post:${postId}`, async () => {
-    try {
+    await runAction({
+      busyKey: `post:${postId}`,
+      errorFallback: "Could not update read status.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         const key = postReadKey(thread.id, postId);
         if (!updateReadPosts((current) => [...new Set([...current, key])]))
@@ -509,20 +505,18 @@ export function ForumView({ state }: { state: ForumState }) {
         };
         if (!response.ok)
           throw new Error(body.error || "Could not update read status.");
-        router.refresh();
         toast.success("Post marked read in ILIAS");
       }
-    } catch (e) {
-      toast.error(
-        errorMessage(e, "Could not update read status."),
-      );
-    }
+      },
     });
   }
 
   async function toggleSubscription() {
-    await runBusy("subscribe", async () => {
-    try {
+    await runAction({
+      busyKey: "subscribe",
+      errorFallback: "Subscription could not be updated.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         if (
           !updateDemoSubscriptions((current) =>
@@ -550,13 +544,8 @@ export function ForumView({ state }: { state: ForumState }) {
             ? "Subscribed to this forum in ILIAS"
             : "Unsubscribed from this forum in ILIAS",
         );
-        router.refresh();
       }
-    } catch (e) {
-      toast.error(
-        errorMessage(e, "Subscription could not be updated."),
-      );
-    }
+      },
     });
   }
 
@@ -586,8 +575,11 @@ export function ForumView({ state }: { state: ForumState }) {
     const subject = composerSubject.replace(/\s+/g, " ").trim();
     const message = composerMessage.trim();
     if (!subject || !message) return;
-    await runBusy("composer", async () => {
-    try {
+    await runAction({
+      busyKey: "composer",
+      errorFallback: "Could not post.",
+      refresh: demo ? "none" : "client",
+      task: async () => {
       if (demo) {
         const parentPost = composer.postId
           ? [...(thread?.posts || []), ...localPosts].find(
@@ -649,11 +641,8 @@ export function ForumView({ state }: { state: ForumState }) {
             ? "Posted in ILIAS"
             : "Posted in ILIAS — Achilias could not verify it on the loaded page, so check ILIAS before posting again",
         );
-        router.refresh();
       }
-    } catch (e) {
-      toast.error(errorMessage(e, "Could not post."));
-    }
+      },
     });
   }
 

@@ -145,6 +145,7 @@ export function demoExercise(state: ExerciseState): ExerciseState {
     ownSubmission: {
       recognized: true,
       canUpload: true,
+      canUploadZip: true,
       lateWarning: false,
       maxFiles: 18,
       maxFileSize: 32 * 1024 * 1024,

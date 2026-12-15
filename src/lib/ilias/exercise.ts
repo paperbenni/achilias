@@ -606,6 +606,7 @@ type OwnDiscovery = {
   panel: import("./exercise-types").OwnSubmission;
   submissionUrl?: string;
   uploadFormUrl?: string;
+  zipFormUrl?: string;
   screen?: { html: string; url: string };
 };
 async function discoverOwnSubmissionInternal(
@@ -687,10 +688,26 @@ async function discoverOwnSubmissionInternal(
         canUpload = false;
       }
     }
+    let canUploadZip = false;
+    if (parsed.zipFormUrl) {
+      try {
+        await fetchOwnUploadForm(
+          session,
+          parsed.zipFormUrl,
+          exerciseId,
+          unitId,
+          "zip",
+        );
+        canUploadZip = true;
+      } catch {
+        canUploadZip = false;
+      }
+    }
     return {
       panel: {
         recognized: true,
         canUpload,
+        canUploadZip,
         ...uploadLimits,
         files: parsed.files,
         lateWarning: parsed.lateWarning,
@@ -698,6 +715,7 @@ async function discoverOwnSubmissionInternal(
       },
       submissionUrl: screen.url,
       uploadFormUrl: parsed.uploadFormUrl,
+      zipFormUrl: parsed.zipFormUrl,
       screen: { html: screen.html, url: screen.url },
     };
   }
@@ -1002,13 +1020,14 @@ async function fetchOwnUploadForm(
   uploadFormUrl: string,
   exerciseId: string,
   unitId: string,
+  variant: "file" | "zip" = "file",
 ) {
   const page = await fetchAuthenticatedHtml(session, uploadFormUrl);
   if (
     !exerciseChainCommand(
       page.url,
       ["ilAssignmentPresentationGUI", "ilExSubmissionGUI", "ilExSubmissionFileGUI"],
-      ["uploadform"],
+      [variant === "zip" ? "uploadzipform" : "uploadform"],
       exerciseId,
       unitId,
     )
@@ -1017,7 +1036,13 @@ async function fetchOwnUploadForm(
       "ILIAS did not offer a recognizable upload form. Use the original interface.",
       409,
     );
-  const parsed = parseOwnUploadForm(page.html, page.url, exerciseId, unitId);
+  const parsed = parseOwnUploadForm(
+    page.html,
+    page.url,
+    exerciseId,
+    unitId,
+    variant,
+  );
   if (!parsed)
     throw new IliasError(
       "ILIAS did not offer a recognizable upload form. Use the original interface.",
@@ -1111,4 +1136,162 @@ export async function deleteOwnSubmission(
       409,
     );
   return { deleted: true as const, panel: stripOwnDownloads(after.panel) };
+}
+/**
+ * ZIP variant of the two-step submission. ILIAS extracts the archive during
+ * step 1 (handleZipUploadResult persists the contained files) and answers
+ * with an empty identifier key; step 2 posts the ZIP form back exactly as
+ * the browser leaves it. Because extraction already persisted the files,
+ * success is verified by the delivered-file count growing on re-read —
+ * a step-2 complaint after extraction is reported alongside, never
+ * retried blindly.
+ */
+export async function submitOwnZipSubmission(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  file: OwnUploadFile,
+) {
+  validIds(exerciseId, unitId);
+  validateOwnFiles([file]);
+  requireLiveWrite(session, "exc", exerciseId);
+  const looksZip =
+    /\.zip$/i.test(file.name) ||
+    file.type === "application/zip" ||
+    file.type === "application/x-zip-compressed";
+  if (!looksZip)
+    throw new IliasError("ZIP upload needs a .zip file.", 400);
+  const discovery = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  if (!discovery.panel.recognized)
+    throw new IliasError(
+      "ILIAS has not offered a submission panel for this exercise unit.",
+      403,
+    );
+  if (!discovery.zipFormUrl)
+    throw new IliasError(
+      "ILIAS is not offering ZIP upload for this unit. Use the original interface.",
+      403,
+    );
+  let freshForm: Awaited<ReturnType<typeof fetchOwnUploadForm>>;
+  try {
+    freshForm = await fetchOwnUploadForm(
+      session,
+      discovery.zipFormUrl,
+      exerciseId,
+      unitId,
+      "zip",
+    );
+  } catch {
+    throw new IliasError(
+      "ILIAS did not offer a recognizable ZIP upload form. Use the original interface.",
+      409,
+    );
+  }
+  const effectiveLimit = Math.min(
+    freshForm.maxFileSize,
+    MAX_OWN_UPLOAD_BYTES,
+  );
+  if (byteLength(file.data) > effectiveLimit)
+    throw new IliasError(
+      "This archive is larger than the per-file limit ILIAS allows here.",
+      413,
+    );
+  const baselineCount = discovery.panel.files.length;
+  const unverified = (message: string) => ({
+    outcomes: [
+      { name: file.name, status: "unverified" as const, message },
+    ],
+    panel: stripOwnDownloads(discovery.panel),
+  });
+  // Step 1: stage + extract through the standard upload handler.
+  let identifierValue = "";
+  try {
+    const formData = new FormData();
+    formData.append(
+      "file",
+      new Blob([file.data as BlobPart], {
+        type: file.type || "application/zip",
+      }),
+      file.name,
+    );
+    const { response } = await fetchUpstream(session, freshForm.uploadUrl, {
+      multipart: formData,
+      timeoutMs: 180_000,
+      writeKind: "exc",
+    });
+    const text = await readUpstreamText(response, 1024 * 1024);
+    let json: unknown;
+    try {
+      json = JSON.parse(text);
+    } catch {
+      return unverified(
+        "ILIAS did not confirm the ZIP upload. Its contents may already have been saved; check ILIAS before retrying.",
+      );
+    }
+    const record = json as Record<string, unknown>;
+    if (record.status !== 1) {
+      const message =
+        typeof record.message === "string" && record.message
+          ? record.message.slice(0, 200)
+          : "ILIAS did not accept this archive.";
+      return {
+        outcomes: [{ name: file.name, status: "failed" as const, message }],
+        panel: stripOwnDownloads(discovery.panel),
+      };
+    }
+    if (typeof record["mep_id"] === "string") identifierValue = record["mep_id"];
+    else if (typeof record[""] === "string") identifierValue = "";
+  } catch {
+    return unverified(
+      "The ZIP upload did not finish. Its contents may already have been saved; check ILIAS before retrying.",
+    );
+  }
+  // Step 2: post the ZIP form back as the browser leaves it.
+  let step2Problem = "";
+  try {
+    const fields = submitFields(freshForm.form);
+    fields.set(freshForm.deliverField, identifierValue);
+    await postForm(session, freshForm.form, fields);
+  } catch (error) {
+    step2Problem =
+      error instanceof Error
+        ? error.message
+        : "ILIAS reported a problem with the confirmation step.";
+  }
+  const after = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  if (after.panel.recognized && after.panel.files.length > baselineCount) {
+    return {
+      outcomes: [
+        {
+          name: file.name,
+          status: "confirmed" as const,
+          message:
+            "ZIP uploaded to ILIAS; its files are listed below." +
+            (step2Problem ? ` (${step2Problem})` : ""),
+        },
+      ],
+      panel: stripOwnDownloads(after.panel),
+    };
+  }
+  return {
+    outcomes: [
+      {
+        name: file.name,
+        status: "unverified" as const,
+        message:
+          "ILIAS has not confirmed this ZIP upload." +
+          (step2Problem ? ` ${step2Problem}` : "") +
+          " Check your submission in ILIAS before retrying.",
+      },
+    ],
+    panel: stripOwnDownloads(after.panel),
+  };
 }

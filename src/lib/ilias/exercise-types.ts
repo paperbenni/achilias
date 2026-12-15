@@ -78,6 +78,8 @@ export type OwnSubmissionFile = {
 export type OwnSubmission = {
   recognized: boolean;
   canUpload: boolean;
+  /** ILIAS offers the ZIP upload form (extracts into separate files). */
+  canUploadZip?: boolean;
   files: OwnSubmissionFile[];
   maxFiles?: number;
   maxFileSize?: number;

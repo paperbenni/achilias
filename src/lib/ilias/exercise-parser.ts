@@ -676,6 +676,7 @@ export type ParsedOwnSubmissionScreen = {
   recognized: boolean;
   files: OwnSubmissionFile[];
   uploadFormUrl?: string;
+  zipFormUrl?: string;
   lateWarning: boolean;
 };
 /** submissionScreen: delivered-files table (tpl.delivered_file_row) plus the
@@ -698,6 +699,20 @@ export function parseOwnSubmissionScreen(
       url,
       OWN_SUBMISSION_CLASSES,
       ["uploadform"],
+      exerciseId,
+      unitId,
+    ),
+  );
+  const zipFormUrl = ownLinks(
+    $,
+    html,
+    source,
+    "a[href], button[data-action]",
+  ).find((url) =>
+    exerciseChainCommand(
+      url,
+      OWN_SUBMISSION_CLASSES,
+      ["uploadzipform"],
       exerciseId,
       unitId,
     ),
@@ -779,9 +794,10 @@ export function parseOwnSubmissionScreen(
       /submitted files|abgegebene dateien/i.test(clean($(node).text())),
     );
   return {
-    recognized: files.length > 0 || !!uploadFormUrl || tableTitle,
+    recognized: files.length > 0 || !!uploadFormUrl || !!zipFormUrl || tableTitle,
     files,
     uploadFormUrl,
+    zipFormUrl,
     lateWarning,
   };
 }
@@ -800,7 +816,9 @@ export function parseOwnUploadForm(
   source: string,
   exerciseId: string,
   unitId: string,
+  variant: "file" | "zip" = "file",
 ): ParsedOwnUploadForm | null {
+  const expectedIdentifier = variant === "zip" ? "mep_id" : "filename";
   const $ = load(html);
   const initCalls = $("script")
     .toArray()
@@ -829,6 +847,11 @@ export function parseOwnUploadForm(
       )
     )
       continue;
+    // The ZIP form is the same addUpload form with zip=1 pinned by ILIAS
+    // (setParameterByClass in getZipUploadForm); require it for the ZIP
+    // variant and its absence for the plain file variant.
+    const zipParam = new URL(action).searchParams.get("zip");
+    if (variant === "zip" ? zipParam !== "1" : zipParam === "1") continue;
     const candidates = $form
       .find('input[type="hidden"]')
       .toArray()
@@ -876,7 +899,7 @@ export function parseOwnUploadForm(
         ];
       if (
         typeof uploadHref !== "string" ||
-        identifier !== "filename" ||
+        identifier !== expectedIdentifier ||
         disabled !== false ||
         chunked !== false ||
         typeof maxFiles !== "number" ||

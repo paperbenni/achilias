@@ -5,6 +5,7 @@ import {
   getOwnSubmissionDownload,
   MAX_OWN_UPLOAD_BYTES,
   submitOwnSubmission,
+  submitOwnZipSubmission,
   type OwnUploadFile,
 } from "@/lib/ilias/exercise";
 import { validObjectId } from "@/lib/ilias/identifiers";
@@ -118,12 +119,17 @@ export async function POST(
         type: entry.type || undefined,
         data: new Uint8Array(await entry.arrayBuffer()),
       });
-    const result = await submitOwnSubmission(
-      session,
-      exerciseId,
-      unitId,
-      files,
-    );
+    const result =
+      formData.get("zip") === "1"
+        ? files.length === 1
+          ? await submitOwnZipSubmission(session, exerciseId, unitId, files[0])
+          : null
+        : await submitOwnSubmission(session, exerciseId, unitId, files);
+    if (!result)
+      return Response.json(
+        { error: "Upload one ZIP archive at a time." },
+        { status: 400, headers: noStore },
+      );
     return Response.json(result, { headers: noStore });
   } catch (error) {
     return errorResponse(error, {

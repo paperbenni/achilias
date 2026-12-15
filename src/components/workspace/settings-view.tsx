@@ -176,7 +176,7 @@ export function SettingsView({
               {
                 title: "Advanced exercise workflows",
                 description:
-                  "Unit deletion, team membership, feedback attachments, bulk downloads, peer review, ZIP uploads and relative or individual deadlines use ILIAS. Learner file uploads and deleting your own submitted files are native when ILIAS offers the recognised submission screen.",
+                  "Unit deletion, team membership, feedback attachments, bulk downloads, peer review, and relative or individual deadlines use ILIAS. Learner file and ZIP uploads and deleting your own submitted files are native when ILIAS offers the recognised submission screen.",
                 supported: false,
                 htmlBased: true,
               },

@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -68,6 +68,8 @@ export function OwnSubmissionPanel({
   const [outcomes, setOutcomes] = useState<OwnSubmissionOutcome[]>([]);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+  const [zipFile, setZipFile] = useState<File | null>(null);
+  const zipInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<OwnSubmissionFile | null>(null);
   const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -238,6 +240,70 @@ export function OwnSubmissionPanel({
       setDeleting(false);
     }
   }
+  function onZipUpload() {
+    if (!zipFile || pending) return;
+    setError("");
+    setOutcomes([]);
+    startTransition(async () => {
+      try {
+        if (demo) {
+          setFiles((current) => [
+            ...current,
+            {
+              id: `demo-zip-${Date.now()}`,
+              title: zipFile.name,
+              date: "Demo submission",
+              late: false,
+              owner: "",
+            },
+          ]);
+          setOutcomes([
+            {
+              name: zipFile.name,
+              status: "confirmed",
+              message: "Demo only: the archive was not sent to ILIAS.",
+            },
+          ]);
+          toast.success("Demo ZIP added locally");
+          return;
+        }
+        const body = new FormData();
+        body.append("files", zipFile);
+        body.append("zip", "1");
+        const response = await fetch(
+          `/api/exercises/${exerciseId}/units/${unitId}/own-submissions`,
+          {
+            method: "POST",
+            headers: { "x-achilias-connection": connection },
+            body,
+            cache: "no-store",
+          },
+        );
+        const data = (await response.json().catch(() => null)) as {
+          error?: string;
+          outcomes?: OwnSubmissionOutcome[];
+          panel?: OwnSubmission;
+        } | null;
+        if (!response.ok || !data?.outcomes?.length)
+          throw new Error(data?.error || "ILIAS did not accept this archive.");
+        setOutcomes(data.outcomes);
+        if (data.panel) {
+          setFiles(data.panel.files);
+          setMaxFiles(data.panel.maxFiles);
+        }
+        if (data.outcomes.some((o) => o.status === "confirmed"))
+          toast.success("ZIP uploaded to ILIAS");
+        else toast.error("The ZIP upload was not confirmed. See details below.");
+      } catch (caught) {
+        setError(
+          caught instanceof Error ? caught.message : "The ZIP upload could not finish.",
+        );
+      } finally {
+        setZipFile(null);
+        if (zipInputRef.current) zipInputRef.current.value = "";
+      }
+    });
+  }
   function onUpload() {
     if (!selected.length || pending) return;
     setError("");
@@ -390,6 +456,49 @@ export function OwnSubmissionPanel({
             example, no team is assigned or the deadline has passed). You can
             still review the files listed above.
           </p>
+        )}
+        {panel.canUploadZip && (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onZipUpload();
+            }}
+          >
+            <span className="text-sm font-medium">Upload ZIP archive</span>
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                ref={zipInputRef}
+                type="file"
+                accept=".zip,application/zip"
+                className="w-full sm:max-w-sm"
+                aria-label="ZIP archive file"
+                disabled={pending || !writeAllowed}
+                onChange={(event) =>
+                  setZipFile(event.target.files?.[0] ?? null)
+                }
+              />
+              <Button
+                type="submit"
+                variant="outline"
+                disabled={pending || !writeAllowed || !zipFile}
+              >
+                {pending ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <Archive data-icon="inline-start" />
+                )}
+                Upload ZIP
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              ILIAS extracts the archive into separate submitted files. One
+              archive at a time; extraction is confirmed by re-reading your
+              submission list.
+              {!writeAllowed &&
+                " Live uploads are disabled by your read-only preference."}
+            </p>
+          </form>
         )}
         {error && (
           <p role="alert" className="text-sm text-destructive">

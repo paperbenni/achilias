@@ -610,3 +610,153 @@ test("delete form recognition rejects another exercise's form", async () => {
   expect(parsed?.command).toEqual(["cmd[confirmDeleteDelivered]", "Delete"]);
   expect(parsed?.fields.some(([name]) => name === "delivered[]")).toBe(false);
 });
+async function zipUpstream(
+  opts: { step1Fail?: boolean; step2Alert?: boolean } = {},
+) {
+  const root = await fixture("root");
+  const presentation = await fixture("presentation");
+  const screen = await fixture("submission");
+  const screenDone = await fixture("submission-zip-done");
+  const upload = await fixture("upload");
+  const uploadZip = await fixture("upload-zip");
+  const state = {
+    step1Calls: 0,
+    step2: [] as URLSearchParams[],
+    extracted: false,
+  };
+  upstreamTransport.fetch = mock(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("goto.php"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: rootUrl },
+        });
+      const cmd = target.searchParams.get("cmd") || "";
+      const cmdClass = target.searchParams.get("cmdClass") || "";
+      if (init?.method === "POST") {
+        if (cmd === "upload" && cmdClass === "ilRepoStandardUploadHandlerGUI") {
+          state.step1Calls++;
+          if (opts.step1Fail)
+            return new Response(
+              JSON.stringify({ status: 0, message: "Not a valid archive" }),
+              { headers: { "content-type": "application/json" } },
+            );
+          state.extracted = true;
+          return new Response(
+            JSON.stringify({ status: 1, message: "", "": "bundle.zip" }),
+            { headers: { "content-type": "application/json" } },
+          );
+        }
+        if (cmd === "addUpload") {
+          state.step2.push(
+            new URLSearchParams(typeof init.body === "string" ? init.body : ""),
+          );
+          expect(target.searchParams.get("zip")).toBe("1");
+          if (opts.step2Alert)
+            return new Response(
+              '<html><body><div class="ilFormAlert">Confirmation hiccup</div></body></html>',
+              { headers: { "content-type": "text/html" } },
+            );
+          return new Response(null, {
+            status: 302,
+            headers: { location: screenUrl },
+          });
+        }
+        throw new Error(`Unexpected POST ${target.href}`);
+      }
+      if (cmdClass === "ilAssignmentPresentationGUI")
+        return new Response(presentation, {
+          headers: { "content-type": "text/html" },
+        });
+      if (cmd === "submissionScreen")
+        return new Response(state.extracted ? screenDone : screen, {
+          headers: { "content-type": "text/html" },
+        });
+      if (cmd === "uploadForm")
+        return new Response(upload, { headers: { "content-type": "text/html" } });
+      if (cmd === "uploadZipForm")
+        return new Response(uploadZip, {
+          headers: { "content-type": "text/html" },
+        });
+      return new Response(root, { headers: { "content-type": "text/html" } });
+    },
+  ) as unknown as typeof fetch;
+  return state;
+}
+
+const zipFile = () => ({
+  name: "bundle.zip",
+  type: "application/zip",
+  data: new Uint8Array(20).fill(3),
+});
+
+test("zip upload stages extraction, posts the zip=1 form, and verifies by file count", async () => {
+  const server = await zipUpstream();
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await submitOwnZipSubmission(session(), "401", "501", zipFile());
+  expect(result.outcomes[0].status).toBe("confirmed");
+  expect(server.step1Calls).toBe(1);
+  expect(server.step2).toHaveLength(1);
+  expect(
+    result.panel.files.map((file) => file.title),
+  ).toContain("extracted-notes.md");
+  expect(result.panel.files.every((file) => !file.downloadUrl)).toBe(true);
+});
+
+test("zip step-2 complaint still confirms when extraction persisted, without retrying", async () => {
+  const server = await zipUpstream({ step2Alert: true });
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await submitOwnZipSubmission(session(), "401", "501", zipFile());
+  expect(result.outcomes[0].status).toBe("confirmed");
+  expect(result.outcomes[0].message).toContain("did not accept these changes");
+  expect(server.step2).toHaveLength(1);
+});
+
+test("zip step-1 rejection fails without step 2", async () => {
+  const server = await zipUpstream({ step1Fail: true });
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await submitOwnZipSubmission(session(), "401", "501", zipFile());
+  expect(result.outcomes[0]).toMatchObject({
+    status: "failed",
+    message: "Not a valid archive",
+  });
+  expect(server.step2).toEqual([]);
+  expect(server.extracted).toBe(false);
+});
+
+test("zip upload requires a zip file and the read-only gate blocks before upstream", async () => {
+  const server = await zipUpstream();
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  await expect(
+    submitOwnZipSubmission(session(), "401", "501", {
+      name: "notes.txt",
+      type: "text/plain",
+      data: new Uint8Array(3),
+    }),
+  ).rejects.toThrow(/\.zip/);
+  await expect(
+    submitOwnZipSubmission(session(true), "401", "501", zipFile()),
+  ).rejects.toThrow(/read-only/i);
+  expect(server.step1Calls).toBe(0);
+});
+
+test("upload form parser keeps file and zip variants strictly apart", async () => {
+  const zipParsed = parseOwnUploadForm(
+    await fixture("upload-zip"),
+    screenUrl,
+    "401",
+    "501",
+    "zip",
+  );
+  expect(zipParsed?.maxFiles).toBe(1);
+  expect(
+    parseOwnUploadForm(await fixture("upload-zip"), screenUrl, "401", "501", "file"),
+  ).toBeNull();
+  expect(
+    parseOwnUploadForm(await fixture("upload"), screenUrl, "401", "501", "zip"),
+  ).toBeNull();
+  expect(
+    parseOwnUploadForm(await fixture("upload"), screenUrl, "401", "501"),
+  ).not.toBeNull();
+});

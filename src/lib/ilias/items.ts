@@ -6,7 +6,7 @@ const objectTypes: Record<
   string,
   {
     name: string;
-    kind: "container" | "file" | "forum" | "exercise" | "external";
+    kind: "container" | "file" | "forum" | "exercise" | "object" | "external";
   }
 > = {
   crs: { name: "Course", kind: "container" },
@@ -15,20 +15,21 @@ const objectTypes: Record<
   cat: { name: "Category", kind: "container" },
   file: { name: "File", kind: "file" },
   exc: { name: "Exercise", kind: "exercise" },
-  tst: { name: "Test", kind: "external" },
+  tst: { name: "Test", kind: "object" },
   frm: { name: "Forum", kind: "forum" },
-  lm: { name: "Learning module", kind: "external" },
-  htlm: { name: "HTML module", kind: "external" },
-  sahs: { name: "SCORM module", kind: "external" },
+  lm: { name: "Learning module", kind: "object" },
+  htlm: { name: "HTML module", kind: "object" },
+  sahs: { name: "SCORM module", kind: "object" },
   webr: { name: "Web link", kind: "external" },
-  wiki: { name: "Wiki", kind: "external" },
-  sess: { name: "Session", kind: "external" },
-  svy: { name: "Survey", kind: "external" },
-  blog: { name: "Blog", kind: "external" },
-  mcst: { name: "Media", kind: "external" },
-  poll: { name: "Poll", kind: "external" },
-  book: { name: "Booking", kind: "external" },
-  cwrk: { name: "Course work", kind: "external" },
+  wiki: { name: "Wiki", kind: "object" },
+  sess: { name: "Session", kind: "object" },
+  svy: { name: "Survey", kind: "object" },
+  blog: { name: "Blog", kind: "object" },
+  mcst: { name: "Media", kind: "object" },
+  poll: { name: "Poll", kind: "object" },
+  book: { name: "Booking", kind: "object" },
+  cwrk: { name: "Course work", kind: "object" },
+  glos: { name: "Glossary", kind: "object" },
   unknown: { name: "ILIAS object", kind: "external" },
 };
 export const typeNames: Record<string, string> = Object.fromEntries(
@@ -53,8 +54,12 @@ export function isNavigableItem(item: Item) {
   return (
     item.available &&
     (isContainerType(item.type) ||
-      ["forum", "exercise"].includes(objectTypes[item.type]?.kind))
+      ["forum", "exercise", "object"].includes(objectTypes[item.type]?.kind))
   );
+}
+/** Types with a native Achilias reader page (info, contents, and handoffs). */
+export function isNativeObjectType(type: string) {
+  return objectTypes[type.toLowerCase()]?.kind === "object";
 }
 /** Only prefetch native pages whose upstream GET is suitable for speculation.
  * Live forum reads can change read state; files and external links aren't routes. */
@@ -74,6 +79,8 @@ export function objectHref(type: string, id: string, demo = false) {
       return `/exercises/${id}${suffix}`;
     case "forum":
       return `/forums/${id}${suffix}`;
+    case "object":
+      return `/objects/${normalized}/${id}${suffix}`;
     case "container":
       return `/browse/${normalized}/${id}${suffix}`;
     case "file":

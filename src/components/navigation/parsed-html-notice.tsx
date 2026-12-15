@@ -39,6 +39,16 @@ const features = {
     details:
       "This item's name, details, and availability are read from ILIAS HTML.",
   },
+  object: {
+    title: "Object information and content",
+    details:
+      "This object's information, contents, and page links are read from ILIAS HTML. Attempts, votes, bookings, and edits stay in ILIAS.",
+  },
+  account: {
+    title: "Calendar, mail, and results",
+    details:
+      "This account page is read from ILIAS HTML. Creating, sending, or changing entries stays in ILIAS.",
+  },
 };
 
 /** Keep the parser limitation and an escape to the source together, even on errors. */

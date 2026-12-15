@@ -1,4 +1,12 @@
-import { Bookmark, GraduationCap, Home, Settings2 } from "lucide-react";
+import {
+  Award,
+  Bookmark,
+  CalendarDays,
+  GraduationCap,
+  Home,
+  Mail,
+  Settings2,
+} from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
 export type WorkspaceViewName =
@@ -8,7 +16,11 @@ export type WorkspaceViewName =
   | "saved"
   | "settings"
   | "forum"
-  | "exercise";
+  | "exercise"
+  | "object"
+  | "calendar"
+  | "mail"
+  | "grades";
 
 /** Append the demo marker so demo sessions never touch live ILIAS routes. */
 export function demoHref(href: string, demo: boolean) {
@@ -53,6 +65,30 @@ export const workspaceNav: WorkspaceNavEntry[] = [
     href: "/saved",
     activeViews: ["saved"],
   },
+  {
+    view: "calendar",
+    title: "Calendar",
+    crumb: "Calendar",
+    icon: CalendarDays,
+    href: "/calendar",
+    activeViews: ["calendar"],
+  },
+  {
+    view: "mail",
+    title: "Mail",
+    crumb: "Mail",
+    icon: Mail,
+    href: "/mail",
+    activeViews: ["mail"],
+  },
+  {
+    view: "grades",
+    title: "Results & grades",
+    crumb: "Results & grades",
+    icon: Award,
+    href: "/grades",
+    activeViews: ["grades"],
+  },
 ];
 
 /** Settings lives in the sidebar footer but rides along in the palette. */
@@ -80,5 +116,9 @@ export function viewForPathname(pathname: string): WorkspaceViewName {
   if (pathname.startsWith("/browse/")) return "browse";
   if (pathname.startsWith("/forums/")) return "forum";
   if (pathname.startsWith("/exercises/")) return "exercise";
+  if (pathname.startsWith("/objects/")) return "object";
+  if (pathname.startsWith("/calendar")) return "calendar";
+  if (pathname.startsWith("/mail")) return "mail";
+  if (pathname.startsWith("/grades")) return "grades";
   return "home";
 }

@@ -39,7 +39,11 @@ import {
   Bookmark,
   ChevronRight,
   CircleHelp,
+  Award,
+  BookOpen,
+  CalendarDays,
   GraduationCap,
+  Mail,
   Home,
   LayoutDashboard,
   Search,
@@ -96,7 +100,7 @@ export function WorkspaceView({
   const demo = data.mode === "demo";
   const breadcrumbNav = useRef<HTMLElement>(null);
   const repositoryCrumbs = useMemo(
-    () => view === "browse" || view === "forum" || view === "exercise"
+    () => view === "browse" || view === "forum" || view === "exercise" || view === "object"
       ? workspaceCrumbs(data.page, demo)
       : [],
     [view, data.page, demo],
@@ -323,6 +327,26 @@ export function WorkspaceView({
                           className="size-3.5 shrink-0 text-muted-foreground"
                           aria-hidden="true"
                         />
+                      ) : view === "calendar" ? (
+                        <CalendarDays
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : view === "mail" ? (
+                        <Mail
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : view === "grades" ? (
+                        <Award
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
+                      ) : view === "object" ? (
+                        <BookOpen
+                          className="size-3.5 shrink-0 text-muted-foreground"
+                          aria-hidden="true"
+                        />
                       ) : (
                         <GraduationCap
                           className="size-3.5 shrink-0 text-muted-foreground"
@@ -387,14 +411,22 @@ export function WorkspaceView({
               </AlertDescription>
             </Alert>
           )}
-          {view === "forum" || view === "exercise" ? (
+          {view === "forum" || view === "exercise" || view === "object" || view === "calendar" || view === "mail" || view === "grades" ? (
             <>
               {data.error ? (
                 <LoadErrorAlert
                   title={
                     view === "exercise"
                       ? "Couldn’t load this exercise"
-                      : "Couldn’t load this discussion"
+                      : view === "object"
+                        ? "Couldn’t load this object"
+                        : view === "calendar"
+                          ? "Couldn’t load your calendar"
+                          : view === "mail"
+                            ? "Couldn’t load your mail"
+                            : view === "grades"
+                              ? "Couldn’t load your results"
+                              : "Couldn’t load this discussion"
                   }
                   error={data.error}
                   onConnect={() => setConnectOpen(true)}
@@ -404,7 +436,15 @@ export function WorkspaceView({
                 children
               )}
               <ParsedHtmlNotice
-                feature={view === "exercise" ? "exercise" : "forum"}
+                feature={
+                  view === "exercise"
+                    ? "exercise"
+                    : view === "object"
+                      ? "object"
+                      : view === "calendar" || view === "mail" || view === "grades"
+                        ? "account"
+                        : "forum"
+                }
                 sourceUrl={demo ? data.instance : source}
                 demo={demo}
               />

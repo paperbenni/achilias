@@ -134,11 +134,19 @@ test("object capability rules agree with navigation while retaining restricted a
       }),
     ),
   ).toBe(false);
-  for (const type of ["tst", "custom"]) {
+  for (const type of ["custom", "unknown"]) {
     const resource = item("42", { type });
     expect(isSupportedItemType(type)).toBe(false);
     expect(isNavigableItem(resource)).toBe(false);
     expect(itemHref(resource)).toBe(resource.sourceUrl);
+  }
+  // Tests and other activity objects open in the native reader; only
+  // web links and unrecognised custom types leave Achilias.
+  for (const type of ["tst", "svy", "lm", "wiki", "blog", "sess", "poll", "book"]) {
+    const resource = item("42", { type });
+    expect(isSupportedItemType(type)).toBe(true);
+    expect(isNavigableItem(resource)).toBe(true);
+    expect(itemHref(resource)).toBe(`/objects/${type}/42`);
   }
 });
 
@@ -146,8 +154,12 @@ test("object capability rules agree with navigation while retaining restricted a
 test("speculative navigation excludes live forum reads, downloads, unsupported and restricted items", () => {
   expect(canPrefetchItem(item("1", { type: "frm" }))).toBe(false);
   expect(canPrefetchItem(item("1", { type: "frm" }), true)).toBe(true);
-  for (const type of ["file", "webr", "unknown", "tst"])
+  for (const type of ["file", "webr", "unknown"])
     expect(canPrefetchItem(item("1", { type }), true)).toBe(false);
+  // Live activity objects are never prefetched: opening a test or survey
+  // page in the background could record a visit or an attempt context.
+  expect(canPrefetchItem(item("1", { type: "tst" }))).toBe(false);
+  expect(canPrefetchItem(item("1", { type: "tst" }), true)).toBe(true);
   expect(canPrefetchItem(item("1", { available: false }))).toBe(false);
   expect(canPrefetchItem(item("1", { type: "exc" }))).toBe(true);
 });

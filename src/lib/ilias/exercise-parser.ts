@@ -1084,6 +1084,66 @@ function deleteCommandControl(
  * control. Successful fields are returned without routing or delivered
  * entries — the caller re-adds the single intended id.
  */
+type StageDeleteConfig = {
+  classes: string[];
+  pinUnit: boolean;
+  idField: string;
+  confirmCommands: string[];
+  deleteCommands: string[];
+  confirmWant: string;
+  deleteWant: string;
+};
+
+/**
+ * Shared core of the three two-stage delete/confirm form recognisers
+ * (own-file deletion, tutor unit deletion, team-member removal). The
+ * wrappers below pin their exact class chains, commands, id fields, and
+ * acceptance rule; this core only owns the form scan.
+ */
+function findStageForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  stage: "confirm" | "delete",
+  config: StageDeleteConfig,
+  accept: (idsInForm: string[]) => boolean,
+): { form: ParsedForm; memberIdsInForm: string[] } | null {
+  const $ = load(html);
+  const want = stage === "confirm" ? config.confirmWant : config.deleteWant;
+  const actionCommands =
+    stage === "confirm" ? config.confirmCommands : config.deleteCommands;
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        config.classes,
+        actionCommands,
+        exerciseId,
+        config.pinUnit ? unitId : undefined,
+      )
+    )
+      continue;
+    const memberIdsInForm = form
+      .find(`input[name='${config.idField}']`)
+      .toArray()
+      .map((node) => $(node).attr("value") || "")
+      .filter((value) => validObjectId(value));
+    if (!memberIdsInForm.length || !accept(memberIdsInForm)) continue;
+    const command = deleteCommandControl($, form, want);
+    if (!command) continue;
+    const fields = formFields($, form).filter(
+      ([name]) =>
+        name !== config.idField && !/^cmd(?:\[|$)/i.test(name),
+    );
+    return { form: { action, fields, command }, memberIdsInForm };
+  }
+  return null;
+}
+
 export function parseOwnDeleteForm(
   html: string,
   source: string,
@@ -1092,41 +1152,17 @@ export function parseOwnDeleteForm(
   deliveredId: string,
   stage: "confirm" | "delete",
 ): ParsedForm | null {
-  const $ = load(html);
-  const want =
-    stage === "confirm" ? "confirmdeletedelivered" : "deletedelivered";
-  const actionCommands =
-    stage === "confirm"
-      ? ["submissionscreen", "confirmdeletedelivered"]
-      : ["confirmdeletedelivered", "submissionscreen", ""];
-  for (const formEl of $("form").toArray()) {
-    const form = $(formEl);
-    const action = upstreamLink(form.attr("action") || "", source);
-    if (
-      !action ||
-      !exerciseChainCommand(
-        action,
-        OWN_SUBMISSION_CLASSES,
-        actionCommands,
-        exerciseId,
-        unitId,
-      )
-    )
-      continue;
-    const hasDelivered = form
-      .find("input[name='delivered[]']")
-      .toArray()
-      .some((node) => $(node).attr("value") === deliveredId);
-    if (!hasDelivered) continue;
-    const command = deleteCommandControl($, form, want);
-    if (!command) continue;
-    const fields = formFields($, form).filter(
-      ([name]) =>
-        name !== "delivered[]" && !/^cmd(?:\[|$)/i.test(name),
-    );
-    return { action, fields, command };
-  }
-  return null;
+  return (
+    findStageForm(html, source, exerciseId, unitId, stage, {
+      classes: OWN_SUBMISSION_CLASSES,
+      pinUnit: true,
+      idField: "delivered[]",
+      confirmCommands: ["submissionscreen", "confirmdeletedelivered"],
+      deleteCommands: ["confirmdeletedelivered", "submissionscreen", ""],
+      confirmWant: "confirmdeletedelivered",
+      deleteWant: "deletedelivered",
+    }, (ids) => ids.includes(deliveredId))?.form ?? null
+  );
 }
 const UNIT_DELETE_CLASSES = [
   "ilExerciseManagementGUI",
@@ -1148,40 +1184,17 @@ export function parseUnitDeleteForm(
   unitId: string,
   stage: "confirm" | "delete",
 ): ParsedForm | null {
-  const $ = load(html);
-  const want =
-    stage === "confirm" ? "confirmassignmentsdeletion" : "deleteassignments";
-  const actionCommands =
-    stage === "confirm"
-      ? ["listassignments", "confirmassignmentsdeletion"]
-      : ["confirmassignmentsdeletion", "listassignments", ""];
-  for (const formEl of $("form").toArray()) {
-    const form = $(formEl);
-    const action = upstreamLink(form.attr("action") || "", source);
-    if (
-      !action ||
-      !exerciseChainCommand(
-        action,
-        UNIT_DELETE_CLASSES,
-        actionCommands,
-        exerciseId,
-      )
-    )
-      continue;
-    const hasUnit = form
-      .find("input[name='id[]']")
-      .toArray()
-      .some((node) => $(node).attr("value") === unitId);
-    if (!hasUnit) continue;
-    const command = deleteCommandControl($, form, want);
-    if (!command) continue;
-    const fields = formFields($, form).filter(
-      ([name]) =>
-        name !== "id[]" && !/^cmd(?:\[|$)/i.test(name),
-    );
-    return { action, fields, command };
-  }
-  return null;
+  return (
+    findStageForm(html, source, exerciseId, unitId, stage, {
+      classes: UNIT_DELETE_CLASSES,
+      pinUnit: false,
+      idField: "id[]",
+      confirmCommands: ["listassignments", "confirmassignmentsdeletion"],
+      deleteCommands: ["confirmassignmentsdeletion", "listassignments", ""],
+      confirmWant: "confirmassignmentsdeletion",
+      deleteWant: "deleteassignments",
+    }, (ids) => ids.includes(unitId))?.form ?? null
+  );
 }
 type ParsedOwnTeamPage = {
   recognized: boolean;
@@ -1688,35 +1701,20 @@ export function parseTeamRemoveForm(
   unitId: string,
   stage: "confirm" | "delete",
 ): ParsedTeamRemoveForm | null {
-  const $ = load(html);
-  const want =
-    stage === "confirm" ? "confirmremoveteammember" : "removeteammember";
-  const actionCommands =
-    stage === "confirm"
-      ? ["submissionscreenteam", "confirmremoveteammember"]
-      : ["confirmremoveteammember", "removeteammember", "submissionscreenteam", ""];
-  for (const formEl of $("form").toArray()) {
-    const form = $(formEl);
-    const action = upstreamLink(form.attr("action") || "", source);
-    if (
-      !action ||
-      !exerciseChainCommand(action, TEAM_CLASSES, actionCommands, exerciseId, unitId)
-    )
-      continue;
-    const memberIdsInForm = form
-      .find("input[name='id[]']")
-      .toArray()
-      .map((node) => $(node).attr("value") || "")
-      .filter((value) => validObjectId(value));
-    if (!memberIdsInForm.length) continue;
-    const command = deleteCommandControl($, form, want);
-    if (!command) continue;
-    const fields = formFields($, form).filter(
-      ([name]) => name !== "id[]" && !/^cmd(?:\[|$)/i.test(name),
-    );
-    return { form: { action, fields, command }, memberIdsInForm };
-  }
-  return null;
+  return findStageForm(html, source, exerciseId, unitId, stage, {
+    classes: TEAM_CLASSES,
+    pinUnit: true,
+    idField: "id[]",
+    confirmCommands: ["submissionscreenteam", "confirmremoveteammember"],
+    deleteCommands: [
+      "confirmremoveteammember",
+      "removeteammember",
+      "submissionscreenteam",
+      "",
+    ],
+    confirmWant: "confirmremoveteammember",
+    deleteWant: "removeteammember",
+  }, (ids) => ids.length > 0);
 }
 const TEAM_AUTOCOMPLETE_CLASSES = [...TEAM_CLASSES, "ilRepositorySearchGUI"];
 

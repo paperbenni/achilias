@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { useBusyAction } from "@/hooks/use-busy-action";
+import { useSyncedState } from "@/hooks/use-synced-state";
 import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Search, Trash2, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -66,8 +67,8 @@ export function OwnSubmissionPanel({
   panel: OwnSubmission;
   deadline?: string;
 }) {
-  const [files, setFiles] = useState<OwnSubmissionFile[]>(panel.files);
-  const [maxFiles, setMaxFiles] = useState(panel.maxFiles);
+  const [files, setFiles] = useSyncedState(panel, (p) => p.files);
+  const [maxFiles, setMaxFiles] = useSyncedState(panel, (p) => p.maxFiles);
   const [selected, setSelected] = useState<File[]>([]);
   const [outcomes, setOutcomes] = useState<OwnSubmissionOutcome[]>([]);
   const [error, setError] = useState("");
@@ -76,7 +77,7 @@ export function OwnSubmissionPanel({
   const zipInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<OwnSubmissionFile | null>(null);
   const router = useRouter();
-  const [team, setTeam] = useState(panel.team);
+  const [team, setTeam] = useSyncedState(panel, (p) => p.team);
   const [teamTarget, setTeamTarget] = useState<{
     kind: "create" | "remove" | "deleteTeam" | "add";
     memberId?: string;
@@ -90,14 +91,6 @@ export function OwnSubmissionPanel({
   const searching = isBusy("team-search");
   const deleting = isBusy("delete-file");
   const inputRef = useRef<HTMLInputElement>(null);
-  // Reset local upload state when the server panel prop is refreshed.
-  const [prevPanel, setPrevPanel] = useState(panel);
-  if (panel !== prevPanel) {
-    setPrevPanel(panel);
-    setFiles(panel.files);
-    setMaxFiles(panel.maxFiles);
-    setTeam(panel.team);
-  }
   const perFileLimit = Math.min(
     panel.maxFileSize ?? MAX_FILE_BYTES,
     MAX_FILE_BYTES,

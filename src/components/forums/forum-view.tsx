@@ -93,6 +93,7 @@ import { ListingPagination } from "@/components/workspace/listing-pagination";
 import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import { ForumTopicPreview } from "./forum-topic-preview";
 import { useBrowserStore } from "@/hooks/use-browser-store";
+import { createBrowserStore } from "@/lib/browser-store";
 import { parentCrumb, workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
 import { cn } from "@/lib/utils";
 import {
@@ -107,6 +108,39 @@ function decodeIds(value: unknown): string[] {
   return Array.isArray(value)
     ? value.filter((id) => typeof id === "string")
     : emptyIds;
+}
+
+type DemoTopicData = { title: string; posts: ForumPost[] };
+const emptyDemoTopic: DemoTopicData | null = null;
+function decodeDemoTopic(value: unknown): DemoTopicData | null {
+  if (typeof value !== "object" || value === null) return null;
+  const parsed = value as { title?: unknown; posts?: unknown };
+  return typeof parsed.title === "string" && Array.isArray(parsed.posts)
+    ? { title: parsed.title, posts: parsed.posts as ForumPost[] }
+    : null;
+}
+/** One-off write for a just-created demo topic's own storage key. */
+function writeDemoTopic(id: string, data: DemoTopicData) {
+  createBrowserStore(
+    `achilias:demo-topic:${id}`,
+    "sessionStorage",
+    decodeDemoTopic,
+    emptyDemoTopic,
+  ).update(() => data);
+}
+type DemoTopicListEntry = { id: string; title: string; bodyText: string };
+const emptyDemoTopicList: DemoTopicListEntry[] = [];
+function decodeDemoTopicList(value: unknown): DemoTopicListEntry[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (entry): entry is DemoTopicListEntry =>
+          typeof entry === "object" &&
+          entry !== null &&
+          typeof (entry as { id?: unknown }).id === "string" &&
+          typeof (entry as { title?: unknown }).title === "string" &&
+          typeof (entry as { bodyText?: unknown }).bodyText === "string",
+      )
+    : emptyDemoTopicList;
 }
 const postReadKey = (threadId: string, postId: string) =>
   `${threadId}:${postId}`;
@@ -220,36 +254,23 @@ export function ForumView({ state }: { state: ForumState }) {
   const [localPosts, setLocalPosts] = useState<ForumPost[]>([]);
   // Demo topics created in this tab live in session storage; the server
   // returns an empty shell thread for them (see getForumState).
-  const [demoTopic] = useState<{ title: string; posts: ForumPost[] } | null>(() => {
-    if (!demo || !threadId?.startsWith("demo-topic-")) return null;
-    try {
-      const raw = sessionStorage.getItem(`achilias:demo-topic:${threadId}`);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { title?: unknown; posts?: unknown };
-      if (typeof parsed.title !== "string" || !Array.isArray(parsed.posts)) return null;
-      return { title: parsed.title, posts: parsed.posts as ForumPost[] };
-    } catch {
-      return null;
-    }
-  });
-  const [demoTopics] = useState<{ id: string; title: string; bodyText: string }[]>(() => {
-    if (!demo) return [];
-    try {
-      const raw = sessionStorage.getItem("achilias:demo-topics");
-      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
-      return Array.isArray(parsed)
-        ? parsed.filter(
-            (entry): entry is { id: string; title: string; bodyText: string } =>
-              typeof entry === "object" &&
-              entry !== null &&
-              typeof (entry as { id?: unknown }).id === "string" &&
-              typeof (entry as { title?: unknown }).title === "string",
-          )
-        : [];
-    } catch {
-      return [];
-    }
-  });
+  const { value: storedDemoTopic } = useBrowserStore(
+    threadId?.startsWith("demo-topic-")
+      ? `achilias:demo-topic:${threadId}`
+      : "achilias:demo-topic:none",
+    "sessionStorage",
+    decodeDemoTopic,
+    emptyDemoTopic,
+  );
+  const demoTopic =
+    demo && threadId?.startsWith("demo-topic-") ? storedDemoTopic : null;
+  const { value: storedDemoTopics, update: updateDemoTopics } = useBrowserStore(
+    "achilias:demo-topics",
+    "sessionStorage",
+    decodeDemoTopicList,
+    emptyDemoTopicList,
+  );
+  const demoTopics = demo ? storedDemoTopics : emptyDemoTopicList;
   const thread =
     demoTopic && serverThread
       ? { ...serverThread, title: demoTopic.title, posts: demoTopic.posts }
@@ -595,15 +616,11 @@ export function ForumView({ state }: { state: ForumState }) {
         if (composer.mode === "topic") {
           const id = `demo-topic-${Date.now()}`;
           try {
-            sessionStorage.setItem(
-              `achilias:demo-topic:${id}`,
-              JSON.stringify({ title: subject, posts: [post] }),
-            );
-            const list = JSON.parse(
-              sessionStorage.getItem("achilias:demo-topics") || "[]",
-            ) as unknown[];
-            list.push({ id, title: subject, bodyText: post.text });
-            sessionStorage.setItem("achilias:demo-topics", JSON.stringify(list));
+            writeDemoTopic(id, { title: subject, posts: [post] });
+            updateDemoTopics((current) => [
+              ...current,
+              { id, title: subject, bodyText: post.text },
+            ]);
           } catch {
             // The topic still opens for this navigation.
           }

@@ -4,6 +4,7 @@ import type { WorkspaceViewName } from "./navigation";
 import { useWorkspaceShell } from "./workspace-shell";
 import { SettingsView } from "./settings-view";
 import { ItemList } from "./item-list";
+import { ListingPagination } from "./listing-pagination";
 import { QuickSearch } from "./quick-search";
 import { ItemDialog } from "./item-dialog";
 import { DisconnectedView } from "./disconnected-view";
@@ -591,40 +592,15 @@ export function WorkspaceView({
                       </Alert>
                     )}
                   {visibleListingPages && visibleListingPages.length > 1 ? (
-                    <nav
-                      aria-label="Listing pages"
-                      className="flex flex-wrap items-center justify-between gap-3"
-                    >
-                      <span className="text-xs text-muted-foreground">
-                        Page {listingPage + 1}
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {visibleListingPages.map((offered) => (
-                          <Button
-                            key={offered}
-                            size="sm"
-                            variant={
-                              offered === listingPage ? "secondary" : "ghost"
-                            }
-                            asChild
-                          >
-                            <Link
-                              prefetch={demo}
-                              href={demoHref(
-                                `/browse/${objectType}/${objectId}?page=${offered}`,
-                                demo,
-                              )}
-                              aria-current={
-                                offered === listingPage ? "page" : undefined
-                              }
-                              aria-label={`Page ${offered + 1}`}
-                            >
-                              {offered + 1}
-                            </Link>
-                          </Button>
-                        ))}
-                      </div>
-                    </nav>
+                    <ListingPagination
+                      currentPage={listingPage}
+                      pages={visibleListingPages}
+                      label="Listing pages"
+                      prefetch={demo}
+                      hrefFor={(offered) =>
+                        demoHref(`/browse/${objectType}/${objectId}?page=${offered}`, demo)
+                      }
+                    />
                   ) : (
                     data.page.hasMore && (
                       <Alert>

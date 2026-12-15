@@ -88,6 +88,7 @@ import {
 import type { ForumPost } from "@/lib/ilias/forum-types";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { EmptyState } from "@/components/workspace/empty-state";
+import { ListingPagination } from "@/components/workspace/listing-pagination";
 import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import { ForumTopicPreview } from "./forum-topic-preview";
 import { useBrowserStore } from "@/hooks/use-browser-store";
@@ -136,42 +137,17 @@ function Pagination({
 }) {
   if (!pages.length) return null;
   const { forumId, threadId, page, order, workspace } = state;
-  const demo = workspace.mode === "demo";
-  const visible = [...new Set([page, ...pages.map((p) => p.page)])].sort(
-    (a, b) => a - b,
-  );
   return (
-    <nav
-      aria-label={threadId ? "Post pages" : "Discussion pages"}
-      className="flex flex-wrap items-center justify-between gap-3"
-    >
-      <span className="text-xs text-muted-foreground">Page {page + 1}</span>
-      <div className="flex flex-wrap gap-1">
-        {visible.map((p) => (
-          <Button
-            key={p}
-            size="sm"
-            variant={p === page ? "secondary" : "ghost"}
-            asChild
-          >
-            <Link
-              prefetch={demo}
-              href={forumHref(
-                forumId,
-                workspace.mode === "demo",
-                threadId,
-                p,
-                order,
-              )}
-              aria-current={p === page ? "page" : undefined}
-              aria-label={`Page ${p + 1}`}
-            >
-              {p + 1}
-            </Link>
-          </Button>
-        ))}
-      </div>
-    </nav>
+    <ListingPagination
+      currentPage={page}
+      pages={pages.map((p) => p.page)}
+      label={threadId ? "Post pages" : "Discussion pages"}
+      includeCurrent
+      prefetch={workspace.mode === "demo"}
+      hrefFor={(p) =>
+        forumHref(forumId, workspace.mode === "demo", threadId, p, order)
+      }
+    />
   );
 }
 export function ForumView({ state }: { state: ForumState }) {

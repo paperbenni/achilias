@@ -1,10 +1,14 @@
-import { readUpstreamText } from "./client";
 import { liveWriteAllowed, requireLiveWrite } from "./write-policy";
 import { assessmentProblem, unitProblem } from "./exercise-validation";
 import { load } from "cheerio";
 import { formToParams } from "./html-forms";
 import { sanitizeIliasHtml } from "./html";
-import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
+import {
+  fetchAuthenticatedHtml,
+  fetchUpstream,
+  IliasError,
+  readUpstreamText,
+} from "./client";
 import { objectUrl } from "./config";
 import { validObjectId } from "./identifiers";
 import {

@@ -197,7 +197,7 @@ export function SettingsView({
               {
                 title: "Forum posting & moderation",
                 description:
-                  "Replies and new topics post here when ILIAS offers a recognised post form and read-only mode is off; the saved post is verified by re-reading the thread. Subscriptions toggle here, and attachment downloads stream through your session. Moderation, uploading attachments, and embedded media use ILIAS.",
+                  "Replies and new topics post here when ILIAS offers a recognised post form and read-only mode is off; the saved post is verified by re-reading the thread. Subscriptions toggle here, and attachment downloads stream through your session. Moderation and embedded media use ILIAS; attachment uploads ride along with native posts when ILIAS offers them.",
                 supported: true,
                 htmlBased: true,
               },

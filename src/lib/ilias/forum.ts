@@ -441,6 +441,32 @@ function plainNeedle(text: string) {
  * before any upstream request. The result is verified by re-reading the
  * forum — an unverified save is reported as such, never retried.
  */
+export type ForumUploadFile = {
+  name: string;
+  type?: string;
+  data: Uint8Array;
+};
+const MAX_ATTACHMENT_BYTES = 64 * 1024 * 1024;
+const MAX_ATTACHMENTS = 10;
+function validateForumFiles(files: ForumUploadFile[]) {
+  if (files.length > MAX_ATTACHMENTS)
+    throw new IliasError(`Attach at most ${MAX_ATTACHMENTS} files.`, 400);
+  let total = 0;
+  for (const file of files) {
+    const name = file.name.trim();
+    if (
+      !name ||
+      name.length > 255 ||
+      /[\/\x00-\x1f\x7f]/.test(name) ||
+      file.data.byteLength === 0
+    )
+      throw new IliasError("One of the selected files is empty or has an unsafe name.", 400);
+    total += file.data.byteLength;
+    if (file.data.byteLength > MAX_ATTACHMENT_BYTES || total > MAX_ATTACHMENT_BYTES)
+      throw new IliasError("Attachments are limited to 64 MiB in total.", 413);
+  }
+}
+
 export async function createForumPost(
   session: Session,
   forumId: string,
@@ -449,6 +475,7 @@ export async function createForumPost(
   postId: string | undefined,
   subjectRaw: string,
   messageRaw: string,
+  files: ForumUploadFile[] = [],
 ): Promise<{ verified: boolean }> {
   if (!validObjectId(forumId)) throw new IliasError("Invalid forum.", 400);
   if (mode === "reply" && (!threadId || !validObjectId(threadId)))
@@ -460,6 +487,7 @@ export async function createForumPost(
     throw new IliasError("Give your post a subject (up to 255 characters).", 400);
   if (!message || message.length > 20_000)
     throw new IliasError("Write a message (up to 20,000 characters).", 400);
+  validateForumFiles(files);
   requireLiveWrite(session, "frm", forumId);
 
   let editorUrl: string | undefined;
@@ -495,6 +523,11 @@ export async function createForumPost(
       "ILIAS did not offer a recognised post form here, so nothing was posted. Use “Reply in ILIAS” instead.",
       409,
     );
+  if (files.length && !parsed.fileFields.length)
+    throw new IliasError(
+      "ILIAS did not offer file attachments on this post form, so nothing was posted. Remove the attachment or post in ILIAS.",
+      409,
+    );
 
   const fields = new URLSearchParams();
   for (const [name, value] of parsed.fields) {
@@ -505,30 +538,69 @@ export async function createForumPost(
   fields.set("message", forumMessageHtml(message));
   fields.append(parsed.button, parsed.buttonValue);
 
-  const { response } = await fetchUpstream(session, parsed.action, {
-    form: fields,
-    writeKind: "frm",
-    writeId: forumId,
-  });
-  await response.body?.cancel().catch(() => undefined);
+  const assertAttachments = (
+    post: { attachments: { title: string }[] } | undefined,
+  ) => {
+    if (!post || !files.length) return;
+    const missing = files.find(
+      (file) => !post.attachments.some((a) => a.title === file.name.trim()),
+    );
+    if (missing)
+      throw new IliasError(
+        `Your post was saved, but ILIAS is not showing the attachment "${missing.name}" on it. Check the post in ILIAS before retrying.`,
+        409,
+      );
+  };
+  if (files.length) {
+    const formData = new FormData();
+    for (const [name, value] of fields) formData.append(name, value);
+    files.forEach((file, index) => {
+      formData.append(
+        `userfile[${index}]`,
+        new Blob([file.data as BlobPart], {
+          type: file.type || "application/octet-stream",
+        }),
+        file.name.trim(),
+      );
+    });
+    const { response } = await fetchUpstream(session, parsed.action, {
+      multipart: formData,
+      timeoutMs: 180_000,
+      writeKind: "frm",
+      writeId: forumId,
+    });
+    await response.body?.cancel().catch(() => undefined);
+  } else {
+    const { response } = await fetchUpstream(session, parsed.action, {
+      form: fields,
+      writeKind: "frm",
+      writeId: forumId,
+    });
+    await response.body?.cancel().catch(() => undefined);
+  }
 
   const needle = plainNeedle(message);
   if (mode === "topic") {
     const { forum } = await fetchForum(session, forumId);
-    return { verified: forum.topics.some((topic) => topic.title === subject) };
+    const topic = forum.topics.find((candidate) => candidate.title === subject);
+    if (topic && files.length) {
+      const { thread } = await fetchForum(session, forumId, topic.id);
+      const opening =
+        thread?.posts.find((post) => post.depth === 0) || thread?.posts[0];
+      assertAttachments(opening);
+    }
+    return { verified: Boolean(topic) };
   }
   // The new post may land on a later page; the loaded first page is the
   // common case. A miss here is reported as unverified, not as failure.
   const { thread } = await fetchForum(session, forumId, threadId);
-  return {
-    verified: Boolean(
-      thread?.posts.some(
-        (post) =>
-          post.title === subject ||
-          post.text.replace(/\s+/g, " ").includes(needle),
-      ),
-    ),
-  };
+  const posted = thread?.posts.find(
+    (post) =>
+      post.title === subject ||
+      post.text.replace(/\s+/g, " ").includes(needle),
+  );
+  assertAttachments(posted);
+  return { verified: Boolean(posted) };
 }
 /**
  * Rediscover one post attachment for download. The attachment is located by

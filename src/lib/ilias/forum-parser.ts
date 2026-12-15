@@ -359,6 +359,8 @@ export type ForumPostForm = {
   /** The exact submit button ILIAS expects for this flow. */
   button: string;
   buttonValue: string;
+  /** Rendered file-wizard inputs (userfile[0], …) when uploads are offered. */
+  fileFields: string[];
 };
 
 const replyButtons = ["savepost", "savetoplevelpost"];
@@ -394,12 +396,20 @@ export function parseForumPostForm(
     const buttonNode = form
       .find("button[name], input[type='submit'][name], input[type='image'][name]")
       .filter((_, node) =>
-        allowed.includes(($(node).attr("name") || "").toLowerCase()),
+        allowed.includes(
+          ($(node).attr("name") || "")
+            .toLowerCase()
+            .replace(/^cmd\[(.*)\]$/, "$1"),
+        ),
       )
       .first();
     if (!buttonNode.length) continue;
-    const button = (buttonNode.attr("name") || "").toLowerCase();
-    if (cmd !== button) continue;
+    // ILIAS renders command buttons both as name="savePost" and as
+    // name="cmd[savePost]"; compare on the bare command but post back the
+    // exact rendered name.
+    const button = buttonNode.attr("name") || "";
+    const buttonCommand = button.toLowerCase().replace(/^cmd\[(.*)\]$/, "$1");
+    if (cmd !== buttonCommand) continue;
     const ref = params.get("ref_id");
     if (ref && ref !== forumId) continue;
     if (scope.threadId) {
@@ -413,7 +423,16 @@ export function parseForumPostForm(
     const buttonValue =
       buttonNode.attr("value") ??
       (buttonNode.is("button") ? clean(buttonNode.text()) : "");
-    return { action, fields: formFields($, form), button, buttonValue };
+    const fileFields = form
+      .find("input[type='file']")
+      .toArray()
+      .flatMap((node) => {
+        const name = $(node).attr("name") || "";
+        return /^userfile(\[\d+\])?$/.test(name) && !$(node).is(":disabled")
+          ? [name]
+          : [];
+      });
+    return { action, fields: formFields($, form), button, buttonValue, fileFields };
   }
   return null;
 }

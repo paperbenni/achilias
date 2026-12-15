@@ -124,7 +124,7 @@ export async function fetchUpstream(
   }
   const readOnly = Boolean(options.readOnlyForm);
   let form = options.form;
-  const multipart = options.multipart;
+  let multipart = options.multipart;
   const timeoutMs = Math.min(
     Math.max(options.timeoutMs ?? (multipart ? 180_000 : 25_000), 1_000),
     300_000,
@@ -185,15 +185,18 @@ export async function fetchUpstream(
       rotations.push({ cookie, url: url.href });
     }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
-      if (multipart) {
-        // A redirect instead of the upload handler's JSON confirmation is
-        // ambiguous: never replay a multipart POST to a different target.
+      if (multipart && [307, 308].includes(response.status)) {
+        // A method-preserving redirect would replay the multipart POST:
+        // never do that. Ordinary 301/302/303 redirects become GETs below,
+        // exactly like a browser form post; staged-upload callers that
+        // expect JSON treat the followed page as unconfirmed.
         await response.body?.cancel();
         throw new IliasError(
           "ILIAS interrupted the file upload instead of confirming it. The file may already have been saved; check ILIAS before retrying.",
           409,
         );
       }
+      if (multipart) multipart = undefined;
       if (form && [307, 308].includes(response.status)) {
         await response.body?.cancel();
         throw new IliasError(

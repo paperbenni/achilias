@@ -19,9 +19,24 @@ export async function createPost(
   subject: string,
   message: string,
   connection: string,
+  files: File[] = [],
 ) {
   try {
     const session = await requireWorkspaceConnection(connection);
+    if (files.length > 10)
+      return { error: "Attach at most 10 files." };
+    const uploads = [];
+    let totalBytes = 0;
+    for (const file of files) {
+      totalBytes += file.size;
+      if (file.size > 64 * 1024 * 1024 || totalBytes > 64 * 1024 * 1024)
+        return { error: "Attachments are limited to 64 MiB in total." };
+      uploads.push({
+        name: file.name,
+        type: file.type || undefined,
+        data: new Uint8Array(await file.arrayBuffer()),
+      });
+    }
     const result = await createForumPost(
       session,
       forumId,
@@ -30,6 +45,7 @@ export async function createPost(
       postId,
       subject,
       message,
+      uploads,
     );
     revalidatePath("/", "layout");
     return { saved: true, ...result };

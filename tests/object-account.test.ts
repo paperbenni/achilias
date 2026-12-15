@@ -151,7 +151,7 @@ describe("forum post form recognition", () => {
       "reply",
       { threadId: "902", postId: "1002" },
     );
-    expect(parsed?.button).toBe("savepost");
+    expect(parsed?.button).toBe("savePost");
     expect(parsed?.fields).toContainEqual(["draft_id", "7"]);
   });
 
@@ -185,7 +185,7 @@ describe("forum post form recognition", () => {
       ),
       page, "402", "topic",
     );
-    expect(parsed?.button).toBe("addthread");
+    expect(parsed?.button).toBe("addThread");
     expect(
       parseForumPostForm(
         replyForm(

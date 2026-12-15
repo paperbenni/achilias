@@ -22,6 +22,7 @@ import {
   Plus,
   Reply,
   Search,
+  X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -219,6 +220,7 @@ export function ForumView({ state }: { state: ForumState }) {
   >(null);
   const [composerSubject, setComposerSubject] = useState("");
   const [composerMessage, setComposerMessage] = useState("");
+  const [composerFiles, setComposerFiles] = useState<File[]>([]);
   const [posting, setPosting] = useState(false);
   const [localPosts, setLocalPosts] = useState<ForumPost[]>([]);
   // Demo topics created in this tab live in session storage; the server
@@ -452,6 +454,7 @@ export function ForumView({ state }: { state: ForumState }) {
         : "",
     );
     setComposerMessage("");
+    setComposerFiles([]);
   }
 
   function demoBodyHtml(text: string) {
@@ -489,7 +492,10 @@ export function ForumView({ state }: { state: ForumState }) {
           unread: false,
           moderator: false,
           status: "",
-          attachments: [],
+          attachments: composerFiles.map((file) => ({
+            title: file.name,
+            url: "#",
+          })),
           hasEmbeddedContent: false,
           sourceUrl: "#",
         };
@@ -524,6 +530,7 @@ export function ForumView({ state }: { state: ForumState }) {
           subject,
           message,
           workspace.storageKey || "",
+          composerFiles,
         );
         if ("error" in result && result.error) throw new Error(result.error);
         setComposer(null);
@@ -1231,7 +1238,7 @@ export function ForumView({ state }: { state: ForumState }) {
                   <CardDescription>
                     Replies and new topics can be posted here when ILIAS
                     offers the form; subscriptions toggle here and
-                    attachments download through Achilias.
+                    attachments upload/download through Achilias.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
@@ -1251,7 +1258,7 @@ export function ForumView({ state }: { state: ForumState }) {
           <Info />
           <AlertTitle>Actions available in ILIAS</AlertTitle>
           <AlertDescription>
-            Moderation and uploading attachments use the original forum.
+            Moderation uses the original forum.
             Replies and new topics post here when ILIAS offers their form
             and read-only mode is off; subscriptions toggle here too.
           </AlertDescription>
@@ -1295,9 +1302,52 @@ export function ForumView({ state }: { state: ForumState }) {
                 placeholder="Write your message… Plain text; empty lines start a new paragraph."
               />
             </div>
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="forum-post-files">Attachments</Label>
+              <Input
+                id="forum-post-files"
+                type="file"
+                multiple
+                disabled={posting}
+                onChange={(event) =>
+                  setComposerFiles([
+                    ...(event.target.files ?? []),
+                  ].slice(0, 10))
+                }
+              />
+              {composerFiles.length > 0 && (
+                <ul className="flex flex-col gap-1" aria-label="Selected attachments">
+                  {composerFiles.map((file, index) => (
+                    <li
+                      key={`${file.name}:${index}`}
+                      className="flex items-center justify-between gap-2 text-sm"
+                    >
+                      <span className="min-w-0 truncate">{file.name}</span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label={`Remove ${file.name}`}
+                        disabled={posting}
+                        onClick={() =>
+                          setComposerFiles((current) =>
+                            current.filter((_, i) => i !== index),
+                          )
+                        }
+                      >
+                        <X />
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p className="text-xs text-muted-foreground">
+                Up to 10 files (64 MiB total). They upload with your post
+                when ILIAS offers attachments on this form.
+              </p>
+            </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Attachments and rich formatting stay in ILIAS. If Achilias
-              cannot verify the saved post, it says so instead of posting
+              Rich formatting stays in ILIAS. If Achilias cannot verify the
+              saved post or its attachments, it says so instead of posting
               twice.
             </p>
           </div>

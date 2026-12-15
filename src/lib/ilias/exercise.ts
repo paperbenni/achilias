@@ -32,7 +32,7 @@ import {
 import {
   discoverOwnSubmissionInternal,
   stripOwnDownloads,
-} from "./exercise-learner";
+} from "./exercise-own-submission";
 import {
   exerciseCommand,
   exerciseVersion,
@@ -684,17 +684,18 @@ export async function requestBulkSubmissionDownload(
 }
 
 export {
-  addOwnTeamMember,
-  createOwnTeam,
   deleteOwnSubmission,
-  deleteOwnTeam,
   getOwnSubmissionDownload,
-  getPeerReviewState,
-  removeOwnTeamMember,
-  savePeerReview,
-  searchTeamMembers,
   submitOwnSubmission,
   submitOwnZipSubmission,
-} from "./exercise-learner";
-export type { OwnUploadFile } from "./exercise-learner";
+} from "./exercise-own-submission";
+export type { OwnUploadFile } from "./exercise-own-submission";
+export { getPeerReviewState, savePeerReview } from "./exercise-peerreview";
+export {
+  addOwnTeamMember,
+  createOwnTeam,
+  deleteOwnTeam,
+  removeOwnTeamMember,
+  searchTeamMembers,
+} from "./exercise-teams";
 export { MAX_OWN_UPLOAD_BYTES } from "./exercise-shared";

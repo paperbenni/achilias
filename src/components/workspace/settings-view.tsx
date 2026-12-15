@@ -181,11 +181,11 @@ export function SettingsView({
                 htmlBased: true,
               },
               {
-                title: "Tests & surveys",
+                title: "Tests, surveys & activity objects",
                 description:
-                  "Visible in course content. Complete attempts and surveys in ILIAS.",
-                supported: false,
-                htmlBased: false,
+                  "Native reader for tests, surveys, sessions, polls, bookings, media casts, and course work: information, status, and contents here. Starting attempts, answering, voting, and booking stay deliberately in ILIAS.",
+                supported: true,
+                htmlBased: true,
               },
               {
                 title: "Forum reading",
@@ -195,23 +195,30 @@ export function SettingsView({
                 htmlBased: true,
               },
               {
-                title: "Forum posting, subscriptions & moderation",
+                title: "Forum posting & moderation",
                 description:
-                  "Reply and new-topic links are discovered in ILIAS HTML and open the original editor. Attachments and media also use ILIAS.",
-                supported: false,
+                  "Replies and new topics post here when ILIAS offers a recognised post form and read-only mode is off; the saved post is verified by re-reading the thread. Subscriptions, moderation, attachments, and embedded media use ILIAS.",
+                supported: true,
                 htmlBased: true,
               },
               {
-                title: "Wikis & learning modules",
+                title: "Learning modules, wikis, blogs & glossaries",
                 description:
-                  "Visible as objects; interactive content opens in ILIAS.",
-                supported: false,
-                htmlBased: false,
+                  "Contents and pages are read natively, including learning-module pages and wiki/blog entries, with the original page beside them. Editing stays in ILIAS.",
+                supported: true,
+                htmlBased: true,
               },
               {
-                title: "Calendar, mail, grades & administration",
+                title: "Calendar, mail & results",
                 description:
-                  "Use the original ILIAS interface. These areas are not synchronized here.",
+                  "Your agenda, inbox list, and graded objects across your courses in one place. Creating appointments, sending mail, and changing marks stays in ILIAS.",
+                supported: true,
+                htmlBased: true,
+              },
+              {
+                title: "Administration",
+                description:
+                  "Use the original ILIAS interface. Administration is never reproduced here.",
                 supported: false,
                 htmlBased: false,
               },

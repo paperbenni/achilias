@@ -17,6 +17,7 @@ Statements about ILIAS internals below are version-sensitive; the revision used 
 | Session, transport, and write policy | `src/lib/ilias/session.ts`, `client.ts`, `upstream-transport.ts`, `write-policy.ts` |
 | Listing cache and search projection | `src/lib/ilias/workspace-store.ts`, `page-cache.ts`, `search-index.ts`, `nearby-search.ts` |
 | Shared object capabilities | `src/lib/ilias/items.ts` |
+| Native object reader & account pages | `src/lib/ilias/object*.ts`, `account*.ts` |
 | Browser storage and hooks | `src/lib/browser-store.ts`, `src/hooks` |
 | Feature and shared UI | `src/components` |
 | Helper and CLI | `bin`, `scripts` |

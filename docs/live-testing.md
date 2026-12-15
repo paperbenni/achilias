@@ -36,3 +36,8 @@ If a request times out, verification fails, or a POST redirect would repeat the 
 Use loopback plus SSH, or HTTPS with `ACHILIAS_ORIGIN` set to the public HTTPS origin. HTTPS origins automatically use Secure session cookies. Session files are private to the OS account, but encryption does not protect them from an administrator who can read both the files and key. Backups need the same protection.
 
 `bun audit` was checked during this safety pass, but do not treat that as a clean dependency audit or a penetration test. Re-run `bun audit` before deploying and review updates rather than forcing incompatible transitive major versions.
+
+
+## Forum posting and object readers
+
+Reading test/survey/wiki/LM/blog/session pages in Achilias only performs GETs of the object's landing page (and, for contents you open, of that content page); it never starts an attempt, votes, or books — those buttons open ILIAS. With read-only mode off, **Reply** and **New topic** rediscover ILIAS' post form and only submit when it is strictly recognised (this forum, `subject` + `message`, the expected save command). Test on a disposable discussion first, confirm the post and its authorship in ILIAS, and — if Achilias says it could not verify the post — check ILIAS before posting again.

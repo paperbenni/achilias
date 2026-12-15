@@ -624,22 +624,40 @@ export function WorkspaceView({
                       <CardHeader>
                         <CardTitle className="flex items-center gap-2">
                           <ArrowUpRight className="size-4 text-primary" />
-                          Tools available in ILIAS
+                          Your account in ILIAS
                         </CardTitle>
                         <CardDescription>
-                          Use ILIAS for quizzes, mail and calendar.
+                          Calendar, mail, and graded work — read here, managed
+                          in ILIAS.
                         </CardDescription>
                       </CardHeader>
-                      <CardFooter className="justify-between">
-                        <Button variant="link" asChild>
-                          <Link
-                            prefetch={true}
-                            href={demoHref("/settings", demo)}
-                          >
-                            What’s supported
-                            <ArrowRight data-icon="inline-end" />
-                          </Link>
-                        </Button>
+                      <CardFooter className="flex-wrap justify-between gap-2">
+                        <div className="flex flex-wrap gap-1">
+                          <Button variant="link" asChild>
+                            <Link prefetch={demo} href={demoHref("/calendar", demo)}>
+                              Calendar
+                              <ArrowRight data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                          <Button variant="link" asChild>
+                            <Link prefetch={demo} href={demoHref("/mail", demo)}>
+                              Mail
+                              <ArrowRight data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                          <Button variant="link" asChild>
+                            <Link prefetch={demo} href={demoHref("/grades", demo)}>
+                              Results &amp; grades
+                              <ArrowRight data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                          <Button variant="link" asChild>
+                            <Link prefetch={true} href={demoHref("/settings", demo)}>
+                              What’s supported
+                              <ArrowRight data-icon="inline-end" />
+                            </Link>
+                          </Button>
+                        </div>
                         <OriginalLink href={data.instance} compact>
                           Go to ILIAS
                         </OriginalLink>

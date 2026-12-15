@@ -219,6 +219,30 @@ export function demoPage(type?: string, id?: string): IliasPage {
                 "",
                 course.title,
               ),
+              item(
+                "405",
+                "lm",
+                "Getting started with algorithms",
+                "The first chapters of the lecture script.",
+                "",
+                course.title,
+              ),
+              item(
+                "406",
+                "wiki",
+                "Course glossary wiki",
+                "Definitions collected by the seminar group.",
+                "",
+                course.title,
+              ),
+              item(
+                "408",
+                "sess",
+                "Excursion: university library tour",
+                "Meet at the main entrance. Bring your student card.",
+                "",
+                course.title,
+              ),
             ]
           : demoCourses,
   };

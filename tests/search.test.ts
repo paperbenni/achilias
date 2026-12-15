@@ -306,9 +306,11 @@ test("concurrent searches are serialized because ILIAS shares search state", asy
 
 test("demo scoped search includes descendants and excludes other courses", () => {
   const scoped = searchDemo("getting started", FREIBURG, "102");
-  expect(scoped.results).toHaveLength(1);
-  expect(scoped.results[0].context).toBe("Linear Algebra I › Lecture materials");
-  expect(searchDemo("getting started").results).toHaveLength(4);
+  // The lecture-materials file and the learning module in this course.
+  expect(scoped.results).toHaveLength(2);
+  for (const result of scoped.results)
+    expect(result.context).toContain("Linear Algebra I");
+  expect(searchDemo("getting started").results).toHaveLength(8);
 });
 
 test("a stale token with the right term but wrong root is retried", async () => {

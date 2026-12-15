@@ -25,6 +25,7 @@ import {
   parseOwnPresentation,
   parseOwnSubmissionScreen,
   parseOwnDeleteForm,
+  parseUnitDeleteForm,
   parseOwnUploadForm,
 
   parseGrading,
@@ -1294,4 +1295,112 @@ export async function submitOwnZipSubmission(
     ],
     panel: stripOwnDownloads(after.panel),
   };
+}
+function deleteUnitFields(form: ParsedForm, unitId: string) {
+  const routing = new Set([
+    "ref_id",
+    "ass_id",
+    "member_id",
+    "part_id",
+    "cmdclass",
+    "cmdnode",
+    "baseclass",
+  ]);
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
+    if (routing.has(key) || name === "id[]" || /^cmd(?:\[|$)/i.test(name))
+      continue;
+    fields.append(name, value);
+  }
+  fields.append("id[]", unitId);
+  if (form.command) fields.append(form.command[0], form.command[1]);
+  return fields;
+}
+
+async function fetchUnitCatalog(
+  session: Session,
+  exerciseId: string,
+) {
+  const root = await fetchAuthenticatedHtml(
+    session,
+    objectUrl(session.instance, "exc", exerciseId),
+  );
+  const controls = exerciseControls(root.html, root.url, exerciseId);
+  if (!controls.editorUrl)
+    throw new IliasError(
+      "ILIAS has not offered the exercise editor to your account.",
+      403,
+    );
+  const catalog = await fetchAuthenticatedHtml(session, controls.editorUrl);
+  return { catalog, units: parseExerciseUnits(catalog.html, catalog.url, exerciseId) };
+}
+
+/**
+ * Delete one exercise unit through ILIAS' two-step confirmation
+ * (confirmAssignmentsDeletion → deleteAssignments). Deleting a unit in
+ * ILIAS also deletes its submissions, files, teams, marks, and peer-review
+ * data — the caller confirms that explicitly with the user. Both forms are
+ * rediscovered fresh and strictly recognised for this unit, the
+ * confirmation page must name the unit, and the result is verified by
+ * re-reading the editor catalog. Never retried.
+ */
+export async function deleteExerciseUnit(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  validIds(exerciseId, unitId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const { catalog, units } = await fetchUnitCatalog(session, exerciseId);
+  const unit = units.find((candidate) => candidate.id === unitId);
+  if (!unit)
+    throw new IliasError(
+      "ILIAS has not offered this exercise unit to your account.",
+      403,
+    );
+  const confirmForm = parseUnitDeleteForm(
+    catalog.html,
+    catalog.url,
+    exerciseId,
+    unitId,
+    "confirm",
+  );
+  if (!confirmForm)
+    throw new IliasError(
+      "ILIAS is not offering unit deletion here. Open the exercise editor in ILIAS to check.",
+      409,
+    );
+  const confirmation = await postForm(
+    session,
+    confirmForm,
+    deleteUnitFields(confirmForm, unitId),
+  );
+  const deleteForm = parseUnitDeleteForm(
+    confirmation.html,
+    confirmation.url,
+    exerciseId,
+    unitId,
+    "delete",
+  );
+  if (!deleteForm)
+    throw new IliasError(
+      "ILIAS did not offer the final deletion confirmation, so nothing was deleted. Check ILIAS before retrying.",
+      409,
+    );
+  const confirmText = load(confirmation.html).text().replace(/\s+/g, " ");
+  const expectedTitle = unit.title.replace(/\s+/g, " ").trim();
+  if (expectedTitle && !confirmText.includes(expectedTitle))
+    throw new IliasError(
+      "ILIAS' deletion confirmation did not name this unit, so nothing was deleted. Check ILIAS before retrying.",
+      409,
+    );
+  await postForm(session, deleteForm, deleteUnitFields(deleteForm, unitId));
+  const after = await fetchUnitCatalog(session, exerciseId);
+  if (after.units.some((candidate) => candidate.id === unitId))
+    throw new IliasError(
+      "ILIAS has not confirmed that this unit was deleted. Check the exercise in ILIAS before retrying.",
+      409,
+    );
+  return { deleted: true as const };
 }

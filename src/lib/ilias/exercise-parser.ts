@@ -1013,3 +1013,58 @@ export function parseOwnDeleteForm(
   }
   return null;
 }
+const UNIT_DELETE_CLASSES = [
+  "ilExerciseManagementGUI",
+  "ilExAssignmentEditorGUI",
+];
+
+/**
+ * Recognise one stage of ILIAS' tutor unit deletion: the assignment-list
+ * table form (stage "confirm", multi-command cmd[confirmAssignmentsDeletion]
+ * with id[] checkboxes) or the confirmation form (stage "delete",
+ * cmd[deleteAssignments] with hidden id[] items). The form must belong to
+ * this exercise's editor chain and carry the exact unit id; ass_id is
+ * deliberately unpinned because ILIAS clears it for the confirmation.
+ */
+export function parseUnitDeleteForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  stage: "confirm" | "delete",
+): ParsedForm | null {
+  const $ = load(html);
+  const want =
+    stage === "confirm" ? "confirmassignmentsdeletion" : "deleteassignments";
+  const actionCommands =
+    stage === "confirm"
+      ? ["listassignments", "confirmassignmentsdeletion"]
+      : ["confirmassignmentsdeletion", "listassignments", ""];
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        UNIT_DELETE_CLASSES,
+        actionCommands,
+        exerciseId,
+      )
+    )
+      continue;
+    const hasUnit = form
+      .find("input[name='id[]']")
+      .toArray()
+      .some((node) => $(node).attr("value") === unitId);
+    if (!hasUnit) continue;
+    const command = deleteCommandControl($, form, want);
+    if (!command) continue;
+    const fields = formFields($, form).filter(
+      ([name]) =>
+        name !== "id[]" && !/^cmd(?:\[|$)/i.test(name),
+    );
+    return { action, fields, command };
+  }
+  return null;
+}

@@ -7,11 +7,22 @@ import {
   ArrowLeft,
   ArrowRight,
   ClipboardList,
+  Loader2,
   MessageSquare,
   Plus,
   Search,
+  Trash2,
   Users,
 } from "lucide-react";
+import { toast } from "sonner";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -49,7 +60,11 @@ import { OriginalLink } from "@/components/navigation/original-link";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { useBrowserStore } from "@/hooks/use-browser-store";
 import { parentCrumb, workspaceCrumbs } from "@/lib/ilias/breadcrumbs";
-import { assessSubmission, updateExerciseUnit } from "@/app/actions/exercises";
+import {
+  assessSubmission,
+  deleteExerciseUnitAction,
+  updateExerciseUnit,
+} from "@/app/actions/exercises";
 import {
   exerciseHref,
   hasSubmission,
@@ -94,7 +109,11 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   const [filter, setFilter] = useState("all");
   const [assessment, setAssessment] = useState<Submission | null>(null);
   const [feedback, setFeedback] = useState<Submission | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deletingUnit, setDeletingUnit] = useState(false);
+  const [deletedDemoUnits, setDeletedDemoUnits] = useState<string[]>([]);
   const units = new Map(state.units.map((unit) => [unit.id, unit]));
+  if (demo) for (const id of deletedDemoUnits) units.delete(id);
   if (demo)
     for (const [id, settings] of Object.entries(changes.units)) {
       const existing = units.get(id);
@@ -156,6 +175,39 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       }))
     )
       throw new Error("Your browser could not save this demo change.");
+  }
+  async function confirmDeleteUnit() {
+    if (!deleteTarget || deletingUnit) return;
+    const target = units.get(deleteTarget);
+    if (!target) return;
+    setDeletingUnit(true);
+    try {
+      if (demo) {
+        setDeletedDemoUnits((current) => [...current, target.id]);
+        setDeleteTarget(null);
+        toast.success("Unit removed from this demo");
+        return;
+      }
+      const result = await deleteExerciseUnitAction(
+        exerciseId,
+        target.id,
+        workspace.storageKey || "",
+      );
+      if ("error" in result && result.error)
+        throw new Error(result.error);
+      setDeleteTarget(null);
+      toast.success("Unit deleted in ILIAS");
+      router.refresh();
+    } catch (caught) {
+      setDeleteTarget(null);
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "The unit could not be deleted. Check ILIAS before retrying.",
+      );
+    } finally {
+      setDeletingUnit(false);
+    }
   }
   async function saveUnit(input: UnitInput) {
     const problem = unitProblem(input);
@@ -333,6 +385,18 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
                 </ItemDescription>
               </ItemContent>
               <ItemActions>
+                {(state.tutor || demo) && (
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={`Delete ${unit.title}`}
+                    title="Delete this unit"
+                    disabled={!state.writeAllowed || deletingUnit}
+                    onClick={() => setDeleteTarget(unit.id)}
+                  >
+                    <Trash2 />
+                  </Button>
+                )}
                 <Badge variant="outline">
                   {unit.mandatory
                     ? `Required: ${unit.mandatory}`
@@ -643,6 +707,46 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
           }}
         />
       )}
+      <Dialog
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !deletingUnit) setDeleteTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Delete this exercise unit?</DialogTitle>
+            <DialogDescription>
+              {deleteTarget ? units.get(deleteTarget)?.title : ""} will be
+              permanently deleted
+              {demo ? " from this demo" : " in ILIAS"}, together with all
+              submissions, submitted files, teams, marks, and feedback for
+              this unit. This cannot be undone.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setDeleteTarget(null)}
+              disabled={deletingUnit}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={confirmDeleteUnit}
+              disabled={deletingUnit}
+            >
+              {deletingUnit ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : (
+                <Trash2 data-icon="inline-start" />
+              )}
+              Delete unit
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       {feedback && unitId && (
         <FeedbackEditor
           key={feedback.id}

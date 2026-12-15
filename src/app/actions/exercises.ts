@@ -2,6 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
+  deleteExerciseUnit,
   getLearnerFeedback,
   saveLearnerFeedback,
   saveAssessment,
@@ -90,6 +91,21 @@ export async function sendFeedback(
     );
     revalidatePath("/", "layout");
     return { saved };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+
+export async function deleteExerciseUnitAction(
+  exerciseId: string,
+  unitId: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await deleteExerciseUnit(session, exerciseId, unitId);
+    revalidatePath("/", "layout");
+    return { deleted: result.deleted };
   } catch (error) {
     return { error: errorMessage(error) };
   }

@@ -70,6 +70,7 @@ import {
   unitProblem,
 } from "@/lib/ilias/exercise-validation";
 import { AssessmentEditor } from "./assessment-editor";
+import { OwnSubmissionPanel } from "./own-submission-panel";
 import { FeedbackEditor } from "./feedback-editor";
 import { SubmissionDownload } from "./submission-download";
 import { UnitEditor } from "./unit-editor";
@@ -260,19 +261,32 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
           </AlertDescription>
         </Alert>
       )}
-      {!state.tutor && !creating && (
-        <Alert>
-          <AlertTitle>Tutor controls are not available here</AlertTitle>
-          <AlertDescription>
-            ILIAS has not offered a submissions overview to this account. You
-            can browse visible units; learner submission and advanced
-            permissions use the original interface.
-            <div className="mt-3">
-              <OriginalLink href={state.sourceUrl} />
-            </div>
-          </AlertDescription>
-        </Alert>
+      {unitId && state.ownSubmission?.recognized && (
+        <OwnSubmissionPanel
+          exerciseId={exerciseId}
+          unitId={unitId}
+          demo={demo}
+          connection={workspace.storageKey || ""}
+          writeAllowed={demo || state.writeAllowed}
+          panel={state.ownSubmission}
+          deadline={unit?.deadline}
+        />
       )}
+      {!state.tutor &&
+        !creating &&
+        !state.ownSubmission?.recognized && (
+          <Alert>
+            <AlertTitle>Tutor controls are not available here</AlertTitle>
+            <AlertDescription>
+              ILIAS has not offered a submissions overview to this account. You
+              can browse visible units; learner submission and advanced
+              permissions use the original interface.
+              <div className="mt-3">
+                <OriginalLink href={state.sourceUrl} />
+              </div>
+            </AlertDescription>
+          </Alert>
+        )}
       {creating ? (
         <UnitEditor
           key={settings?.version}
@@ -597,7 +611,7 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       <Alert>
         <AlertTitle>Exercise features available in ILIAS</AlertTitle>
         <AlertDescription>
-          File uploads and learner submissions, feedback attachments, peer
+          ZIP submission packs, feedback attachments, peer
           review, individual or relative deadlines, team membership, bulk
           downloads, and deleting units use the original ILIAS interface. Native
           unit creation currently supports file-submission units.

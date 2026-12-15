@@ -75,6 +75,23 @@ const agent = new Agent({
   bodyTimeout: 25_000,
   maxResponseSize: 512 * 1024 * 1024,
 });
+/**
+ * Bounded dispatcher for multipart uploads. Undici's headersTimeout bounds
+ * the time until response headers arrive, so the shared 25s agent would abort
+ * large uploads while ILIAS is still receiving/processing the body. Only
+ * client.ts selects this for its own multipart calls; it stays capped and
+ * still uses the public-address lookup.
+ */
+export const uploadAgent = new Agent({
+  connect: { lookup: publicLookup, timeout: 10_000 },
+  connections: 4,
+  maxOrigins: 128,
+  keepAliveTimeout: 10_000,
+  keepAliveMaxTimeout: 10_000,
+  headersTimeout: 180_000,
+  bodyTimeout: 180_000,
+  maxResponseSize: 512 * 1024 * 1024,
+});
 type UpstreamFetch = (
   input: Parameters<typeof fetch>[0],
   init?: RequestInit,
@@ -98,10 +115,13 @@ async function publicFetch(
     );
   // Never use environment proxy agents or automatic redirects. Each redirect is
   // independently scoped by client.ts and each new socket uses publicLookup.
+  const requestedDispatcher = (
+    init as { dispatcher?: typeof agent }
+  ).dispatcher;
   return (await undiciFetch(url, {
     ...init,
     redirect: "manual",
-    dispatcher: agent,
+    dispatcher: requestedDispatcher ?? agent,
   } as Parameters<typeof undiciFetch>[1])) as unknown as Response;
 }
 /** Explicit transport seam for fixture tests; never configured by a request or env var. */

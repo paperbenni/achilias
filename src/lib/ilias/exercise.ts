@@ -14,12 +14,18 @@ import type {
   UnitInput,
 } from "./exercise-types";
 import {
+  exerciseChainCommand,
   exerciseCommand,
   exerciseControls,
   exerciseVersion,
   formFields,
+  findOwnPresentationUrl,
   parseCreateLink,
   parseExerciseUnits,
+  parseOwnPresentation,
+  parseOwnSubmissionScreen,
+  parseOwnUploadForm,
+
   parseGrading,
   parseUnitForm,
   type ParsedForm,
@@ -183,6 +189,7 @@ export async function getExerciseState(
     recognized: false,
     hasMore: false,
     sourceUrl: workspace.page.sourceUrl,
+    ownSubmission: null,
   };
   if (demo) return demoExercise(state);
   if (session?.status !== "connected") return state;
@@ -203,8 +210,24 @@ export async function getExerciseState(
           ? result.members?.url || result.editor?.url
           : undefined) || result.root.url;
     workspace.page.sourceUrl = sourceUrl;
+    let ownSubmission: ExerciseState["ownSubmission"] = null;
+    if (unitId && !creating) {
+      try {
+        const discovered = await discoverOwnSubmissionInternal(
+          session,
+          exerciseId,
+          unitId,
+          result.root,
+        );
+        if (discovered.panel.recognized)
+          ownSubmission = stripOwnDownloads(discovered.panel);
+      } catch {
+        ownSubmission = null;
+      }
+    }
     return {
       ...state,
+      ownSubmission,
       units: result.units,
       submissions: unitId ? result.grading?.submissions || [] : [],
       submissionsKnown: result.grading?.recognized || false,
@@ -527,4 +550,475 @@ export async function saveLearnerFeedback(
       409,
     );
   return { value: saved.value, version: saved.version };
+}
+
+export const MAX_OWN_UPLOAD_BYTES = 64 * 1024 * 1024;
+export type OwnUploadFile = {
+  name: string;
+  type?: string;
+  data: Uint8Array | ArrayBuffer;
+};
+function byteLength(data: Uint8Array | ArrayBuffer) {
+  return data instanceof Uint8Array ? data.byteLength : data.byteLength;
+}
+function validateOwnFiles(files: OwnUploadFile[]) {
+  if (!files.length)
+    throw new IliasError("No file was selected for upload.", 400);
+  if (files.length > 20)
+    throw new IliasError("Submit at most 20 files at once.", 400);
+  for (const file of files) {
+    if (
+      !file.name ||
+      file.name === "." ||
+      file.name === ".." ||
+      /[/\\\x00-\x1f\x7f]/.test(file.name)
+    )
+      throw new IliasError(
+        "A selected file has an unsafe name. Choose the file again.",
+        400,
+      );
+    const size = byteLength(file.data);
+    if (size === 0)
+      throw new IliasError("One of the selected files is empty.", 400);
+    if (size > MAX_OWN_UPLOAD_BYTES)
+      throw new IliasError(
+        "A selected file is larger than the 64 MiB upload limit.",
+        413,
+      );
+  }
+}
+function stripOwnDownloads(
+  panel: import("./exercise-types").OwnSubmission,
+): import("./exercise-types").OwnSubmission {
+  return {
+    ...panel,
+    files: panel.files.map((file) => ({
+      id: file.id,
+      title: file.title,
+      date: file.date,
+      late: file.late,
+      owner: file.owner,
+    })),
+  };
+}
+type OwnDiscovery = {
+  panel: import("./exercise-types").OwnSubmission;
+  submissionUrl?: string;
+  uploadFormUrl?: string;
+};
+async function discoverOwnSubmissionInternal(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  root?: { html: string; url: string },
+): Promise<OwnDiscovery> {
+  const rootPage =
+    root ??
+    (await fetchAuthenticatedHtml(
+      session,
+      objectUrl(session.instance, "exc", exerciseId),
+    ));
+  const unrecognized: OwnDiscovery = {
+    panel: {
+      recognized: false,
+      canUpload: false,
+      files: [],
+      lateWarning: false,
+      sourceUrl: rootPage.url,
+    },
+  };
+  const presentationUrl = findOwnPresentationUrl(
+    rootPage.html,
+    rootPage.url,
+    exerciseId,
+    unitId,
+  );
+  if (!presentationUrl) return unrecognized;
+  const presentation = await fetchAuthenticatedHtml(
+    session,
+    presentationUrl,
+  );
+  const parsedPresentation = parseOwnPresentation(
+    presentation.html,
+    presentation.url,
+    exerciseId,
+    unitId,
+  );
+  if (parsedPresentation.submissionUrl) {
+    const screen = await fetchAuthenticatedHtml(
+      session,
+      parsedPresentation.submissionUrl,
+    );
+    if (
+      !exerciseChainCommand(
+        screen.url,
+        ["ilAssignmentPresentationGUI", "ilExSubmissionGUI", "ilExSubmissionFileGUI"],
+        ["submissionscreen"],
+        exerciseId,
+        unitId,
+      )
+    )
+      return unrecognized;
+    const parsed = parseOwnSubmissionScreen(
+      screen.html,
+      screen.url,
+      exerciseId,
+      unitId,
+    );
+    if (!parsed.recognized) return unrecognized;
+    let canUpload = false;
+    let uploadLimits: { maxFiles?: number; maxFileSize?: number } = {};
+    if (parsed.uploadFormUrl) {
+      try {
+        const uploadForm = await fetchOwnUploadForm(
+          session,
+          parsed.uploadFormUrl,
+          exerciseId,
+          unitId,
+        );
+        canUpload = true;
+        uploadLimits = {
+          maxFiles: uploadForm.maxFiles,
+          maxFileSize: uploadForm.maxFileSize,
+        };
+      } catch {
+        canUpload = false;
+      }
+    }
+    return {
+      panel: {
+        recognized: true,
+        canUpload,
+        ...uploadLimits,
+        files: parsed.files,
+        lateWarning: parsed.lateWarning,
+        sourceUrl: screen.url,
+      },
+      submissionUrl: screen.url,
+      uploadFormUrl: parsed.uploadFormUrl,
+    };
+  }
+  if (parsedPresentation.submittedTitles !== null)
+    return {
+      panel: {
+        recognized: true,
+        canUpload: false,
+        files: parsedPresentation.submittedTitles.map((title) => ({
+          id: "",
+          title,
+          date: "",
+          late: null,
+          owner: "",
+        })),
+        lateWarning: false,
+        sourceUrl: presentation.url,
+      },
+    };
+  return unrecognized;
+}
+export async function getOwnSubmissionDownload(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  deliveredId: string,
+) {
+  validIds(exerciseId, unitId, deliveredId);
+  const discovery = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  const file = discovery.panel.files.find(
+    (row) => row.id === deliveredId && row.downloadUrl,
+  );
+  if (!file?.downloadUrl)
+    throw new IliasError(
+      "ILIAS has not offered a download for this submitted file.",
+      403,
+    );
+  return { url: file.downloadUrl, title: file.title };
+}
+function titleCounts(files: import("./exercise-types").OwnSubmissionFile[]) {
+  const counts = new Map<string, number>();
+  for (const file of files)
+    counts.set(file.title, (counts.get(file.title) || 0) + 1);
+  return counts;
+}
+/**
+ * Two-step ILIAS file submission: (1) multipart POST to the standard upload
+ * handler, which stages the file and returns its filename; (2) the
+ * addUpload form POST carrying that filename. Files run sequentially, are
+ * never retried automatically, and each step-2 success is verified by
+ * re-reading the submission screen and comparing filename multisets.
+ */
+export async function submitOwnSubmission(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  files: OwnUploadFile[],
+) {
+  validIds(exerciseId, unitId);
+  validateOwnFiles(files);
+  requireLiveWrite(session, "exc", exerciseId);
+  const discovery = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  if (!discovery.panel.recognized)
+    throw new IliasError(
+      "ILIAS has not offered a submission panel for this exercise unit.",
+      403,
+    );
+  if (!discovery.uploadFormUrl || !discovery.submissionUrl)
+    throw new IliasError(
+      "ILIAS is not offering a file upload for this unit (for example, no team is assigned or the deadline has passed). Use the original interface.",
+      403,
+    );
+  const baseline = titleCounts(discovery.panel.files);
+  const confirmedTitles: string[] = [];
+  const outcomes: import("./exercise-types").OwnSubmissionOutcome[] = [];
+  let panel = discovery.panel;
+  let halted = false;
+  if (files[0]) {
+    // Preflight with a fresh upload form: limits and remaining slots.
+    const firstForm = await fetchOwnUploadForm(
+      session,
+      discovery.uploadFormUrl,
+      exerciseId,
+      unitId,
+    );
+    const effectiveLimit = Math.min(
+      firstForm.maxFileSize,
+      MAX_OWN_UPLOAD_BYTES,
+    );
+    if (files.some((file) => byteLength(file.data) > effectiveLimit))
+      throw new IliasError(
+        "A selected file is larger than the per-file limit ILIAS allows here.",
+        413,
+      );
+    if (files.length > firstForm.maxFiles)
+      throw new IliasError(
+        `ILIAS allows ${firstForm.maxFiles} more file(s) for this unit.`,
+        400,
+      );
+  }
+  for (const file of files) {
+    if (halted) {
+      outcomes.push({
+        name: file.name,
+        status: "skipped",
+        message:
+          "Not attempted because an earlier file could not be confirmed.",
+      });
+      continue;
+    }
+    let freshForm: Awaited<ReturnType<typeof fetchOwnUploadForm>>;
+    try {
+      freshForm = await fetchOwnUploadForm(
+        session,
+        discovery.uploadFormUrl,
+        exerciseId,
+        unitId,
+      );
+    } catch (error) {
+      outcomes.push({
+        name: file.name,
+        status: "failed",
+        message:
+          error instanceof Error
+            ? error.message
+            : "ILIAS did not offer a recognizable upload form.",
+      });
+      halted = true;
+      continue;
+    }
+    if (confirmedTitles.length >= freshForm.maxFiles) {
+      outcomes.push({
+        name: file.name,
+        status: "failed",
+        message: "ILIAS allows no more files for this unit.",
+      });
+      halted = true;
+      continue;
+    }
+    // Step 1: stage the file through the standard upload handler.
+    let filename: string | null = null;
+    let step1Message = "ILIAS did not accept this file.";
+    try {
+      const formData = new FormData();
+      formData.append(
+        "file",
+        new Blob([file.data as BlobPart], {
+          type: file.type || "application/octet-stream",
+        }),
+        file.name,
+      );
+      const { response } = await fetchUpstream(
+        session,
+        freshForm.uploadUrl,
+        { multipart: formData, timeoutMs: 180_000, writeKind: "exc" },
+      );
+      const text = await readUpstreamText(response, 1024 * 1024);
+      let json: unknown;
+      try {
+        json = JSON.parse(text);
+      } catch {
+        step1Message =
+          "ILIAS did not confirm the upload. The file may already have been saved; check ILIAS before retrying.";
+        throw new Error("unconfirmed step 1");
+      }
+      const record = json as {
+        status?: unknown;
+        filename?: unknown;
+        message?: unknown;
+      };
+      if (
+        record.status !== 1 ||
+        typeof record.filename !== "string" ||
+        !record.filename ||
+        record.filename.length > 255 ||
+        /[\x00-\x1f\x7f]/.test(record.filename)
+      ) {
+        step1Message =
+          typeof record.message === "string" && record.message
+            ? record.message.slice(0, 200)
+            : "ILIAS did not accept this file.";
+        throw new Error("step 1 rejected");
+      }
+      filename = record.filename;
+    } catch (error) {
+      if (filename !== null) throw error;
+      if (error instanceof Error && error.message.startsWith("step 1")) {
+        outcomes.push({ name: file.name, status: "failed", message: step1Message });
+        continue;
+      }
+      if (error instanceof IliasError && error.status === 409) {
+        outcomes.push({
+          name: file.name,
+          status: "unverified",
+          message: error.message,
+        });
+        halted = true;
+        continue;
+      }
+      if (error instanceof Error && error.message === "unconfirmed step 1") {
+        outcomes.push({
+          name: file.name,
+          status: "unverified",
+          message: step1Message,
+        });
+        halted = true;
+        continue;
+      }
+      // Transport failures already carry the may-have-been-saved wording.
+      outcomes.push({
+        name: file.name,
+        status: "unverified",
+        message:
+          error instanceof Error
+            ? error.message
+            : "The upload did not finish. The file may already have been saved; check ILIAS before retrying.",
+      });
+      halted = true;
+      continue;
+    }
+    // Step 2: hand the staged filename to the exercise via the upload form.
+    try {
+      const fields = new URLSearchParams(freshForm.form.fields);
+      for (const key of [...fields.keys()])
+        if (/^props\[deliver\]/.test(key)) fields.delete(key);
+      fields.set(freshForm.deliverField, filename);
+      if (!formScopeMatches(freshForm.form.action, [...fields]))
+        throw new IliasError("scope", 409);
+      await postForm(session, freshForm.form, fields);
+    } catch {
+      outcomes.push({
+        name: file.name,
+        status: "unconfirmed",
+        message:
+          "The file was uploaded to ILIAS but could not be confirmed as submitted. Check ILIAS before retrying.",
+      });
+      halted = true;
+      continue;
+    }
+    // Verify by re-reading the submission screen (filename multiset).
+    let verified = false;
+    try {
+      const screen = await fetchAuthenticatedHtml(
+        session,
+        discovery.submissionUrl,
+      );
+      const parsed = parseOwnSubmissionScreen(
+        screen.html,
+        screen.url,
+        exerciseId,
+        unitId,
+      );
+      const counts = titleCounts(parsed.files);
+      const expected =
+        (baseline.get(filename) || 0) +
+        confirmedTitles.filter((title) => title === filename).length +
+        1;
+      verified = parsed.recognized && counts.get(filename) === expected;
+      if (verified) {
+        panel = {
+          ...panel,
+          maxFiles: Math.max(freshForm.maxFiles - 1, 0),
+          maxFileSize: freshForm.maxFileSize,
+          files: parsed.files,
+          canUpload: !!parsed.uploadFormUrl,
+          lateWarning: parsed.lateWarning,
+          sourceUrl: screen.url,
+        };
+      }
+    } catch {
+      verified = false;
+    }
+    if (!verified) {
+      outcomes.push({
+        name: file.name,
+        status: "unconfirmed",
+        message:
+          "The file was uploaded to ILIAS but could not be confirmed as submitted. Check ILIAS before retrying.",
+      });
+      halted = true;
+      continue;
+    }
+    confirmedTitles.push(filename);
+    outcomes.push({
+      name: file.name,
+      status: "confirmed",
+      message: "Submitted to ILIAS.",
+    });
+  }
+  return { outcomes, panel: stripOwnDownloads(panel) };
+}
+async function fetchOwnUploadForm(
+  session: Session,
+  uploadFormUrl: string,
+  exerciseId: string,
+  unitId: string,
+) {
+  const page = await fetchAuthenticatedHtml(session, uploadFormUrl);
+  if (
+    !exerciseChainCommand(
+      page.url,
+      ["ilAssignmentPresentationGUI", "ilExSubmissionGUI", "ilExSubmissionFileGUI"],
+      ["uploadform"],
+      exerciseId,
+      unitId,
+    )
+  )
+    throw new IliasError(
+      "ILIAS did not offer a recognizable upload form. Use the original interface.",
+      409,
+    );
+  const parsed = parseOwnUploadForm(page.html, page.url, exerciseId, unitId);
+  if (!parsed)
+    throw new IliasError(
+      "ILIAS did not offer a recognizable upload form. Use the original interface.",
+      409,
+    );
+  return parsed;
 }

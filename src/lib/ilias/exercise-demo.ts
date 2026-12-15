@@ -142,5 +142,29 @@ export function demoExercise(state: ExerciseState): ExerciseState {
     tutor: true,
     canCreate: true,
     recognized: true,
+    ownSubmission: {
+      recognized: true,
+      canUpload: true,
+      lateWarning: false,
+      maxFiles: 18,
+      maxFileSize: 32 * 1024 * 1024,
+      sourceUrl: base,
+      files: [
+        {
+          id: "801",
+          title: "algorithms-exercises.pdf",
+          date: "08 Nov 2026, 14:32",
+          late: false,
+          owner: "",
+        },
+        {
+          id: "802",
+          title: "proof-notes.txt",
+          date: "08 Nov 2026, 14:35",
+          late: false,
+          owner: "",
+        },
+      ],
+    },
   };
 }

@@ -2,7 +2,10 @@ import { createHash } from "node:crypto";
 import { load } from "cheerio";
 import { formFields } from "./html-forms";
 export { formFields } from "./html-forms";
-import { scriptStringProperties } from "./script-config";
+import {
+  literalCallArguments,
+  scriptStringProperties,
+} from "./script-config";
 import { cleanText as clean } from "./text";
 import { upstreamLink } from "./links";
 import { validObjectId } from "./identifiers";
@@ -10,6 +13,7 @@ import { sanitizeIliasHtml } from "./html";
 import type {
   AssessmentStatus,
   ExerciseUnit,
+  OwnSubmissionFile,
   Submission,
   UnitSettings,
 } from "./exercise-types";
@@ -520,4 +524,392 @@ export function parseCreateLink(
   url.searchParams.set("cmd", "addAssignment");
   url.searchParams.set("type", "1");
   return url.href;
+}
+
+const OWN_SUBMISSION_CLASSES = [
+  "ilAssignmentPresentationGUI",
+  "ilExSubmissionGUI",
+  "ilExSubmissionFileGUI",
+];
+const UPLOAD_HANDLER_CLASS = "ilRepoStandardUploadHandlerGUI";
+/**
+ * Chain-aware variant of exerciseCommand for the learner submission flow.
+ * ILIAS 10 encodes a controller chain as one cmdClass (the last class) plus
+ * an opaque cmdNode CID path (ilCtrl::getTargetUrl), so multi-class chains
+ * are pinned by last class + a present cmdNode. The repeated-cmdClass
+ * encoding is also accepted and then compared exactly. With endsWith, the
+ * given classes are a suffix (the upload handler URL). Duplicate routing
+ * parameters, bracketed names and control characters are rejected either way.
+ */
+export function exerciseChainCommand(
+  url: string,
+  classes: string[],
+  commands: string[],
+  exerciseId: string,
+  unitId?: string,
+  endsWith = false,
+) {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return false;
+  }
+  const singles = ["ref_id", "ass_id", "member_id", "cmd", "baseclass", "cmdnode"];
+  const seenSingles = new Set<string>();
+  for (const key of u.searchParams.keys()) {
+    const base = key.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
+    if (base === "cmdclass") {
+      if (key.includes("[") || /[\x00-\x1f]/.test(key)) return false;
+      continue;
+    }
+    if (!singles.includes(base)) continue;
+    if (seenSingles.has(base) || key.includes("[") || /[\x00-\x1f]/.test(key))
+      return false;
+    seenSingles.add(base);
+  }
+  if (!u.pathname.endsWith("/ilias.php")) return false;
+  if (u.searchParams.get("ref_id") !== exerciseId) return false;
+  if (unitId && u.searchParams.get("ass_id") !== unitId) return false;
+  if (!commands.includes((u.searchParams.get("cmd") || "").toLowerCase()))
+    return false;
+  const chain = u.searchParams
+    .getAll("cmdClass")
+    .map((value) => value.trim().toLowerCase());
+  if (
+    chain.length === 0 ||
+    chain.some((value) => !/^[a-z0-9_\\]+$/.test(value))
+  )
+    return false;
+  const want = classes.map((value) => value.toLowerCase());
+  if (chain.length > 1) {
+    const expected = endsWith ? chain.slice(-want.length) : chain;
+    return (
+      expected.length === want.length &&
+      expected.every((value, index) => value === want[index])
+    );
+  }
+  if (chain[0] !== want[want.length - 1]) return false;
+  if (!endsWith && want.length > 1) {
+    const node = u.searchParams.get("cmdNode") || "";
+    if (!/^[A-Za-z0-9:_-]+$/.test(node)) return false;
+  }
+  return true;
+}
+function ownLinks(
+  $: ReturnType<typeof load>,
+  html: string,
+  source: string,
+  selector: string,
+) {
+  return $(selector)
+    .toArray()
+    .flatMap((node) => {
+      const url = upstreamLink(
+        $(node).attr("href") || $(node).attr("data-action") || "",
+        source,
+      );
+      return url ? [url] : [];
+    });
+  void html;
+}
+export function findOwnPresentationUrl(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+) {
+  const $ = load(html);
+  return ownLinks($, html, source, "a[href]").find((url) =>
+    exerciseChainCommand(
+      url,
+      ["ilAssignmentPresentationGUI"],
+      [""],
+      exerciseId,
+      unitId,
+    ),
+  );
+}
+export type ParsedOwnPresentation = {
+  submissionUrl?: string;
+  submittedTitles: string[] | null;
+};
+/** The assignment panel offers the submission screen link only when the
+ * learner may view it (a team is required for team units). Without a link,
+ * the Submitted Files property still names the returned files. */
+export function parseOwnPresentation(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): ParsedOwnPresentation {
+  const $ = load(html);
+  const submissionUrl = ownLinks($, html, source, "a[href]").find((url) =>
+    exerciseChainCommand(
+      url,
+      OWN_SUBMISSION_CLASSES,
+      ["submissionscreen"],
+      exerciseId,
+      unitId,
+    ),
+  );
+  let submittedTitles: string[] | null = null;
+  $(".il-item-property-name").each((_, node) => {
+    if (submittedTitles !== null) return;
+    if (!/submitted files|abgegebene dateien/i.test(clean($(node).text())))
+      return;
+    const value = $(node).siblings(".il-item-property-value");
+    const text = clean(value.text());
+    if (!text || /not submitted any files|noch keine datei abgegeben/i.test(text)) {
+      submittedTitles = [];
+      return;
+    }
+    submittedTitles = value
+      .html()
+      ?.split(/<br\s*\/?>/i)
+      .map((part) => clean(load(part).text()))
+      .filter(Boolean) || text.split(/\s{2,}/).filter(Boolean);
+  });
+  return { submissionUrl, submittedTitles };
+}
+export type ParsedOwnSubmissionScreen = {
+  recognized: boolean;
+  files: OwnSubmissionFile[];
+  uploadFormUrl?: string;
+  lateWarning: boolean;
+};
+/** submissionScreen: delivered-files table (tpl.delivered_file_row) plus the
+ * Add file toolbar link. Download links are kept only when their delivered
+ * id matches the row checkbox exactly. */
+export function parseOwnSubmissionScreen(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): ParsedOwnSubmissionScreen {
+  const $ = load(html);
+  const uploadFormUrl = ownLinks(
+    $,
+    html,
+    source,
+    "a[href], button[data-action]",
+  ).find((url) =>
+    exerciseChainCommand(
+      url,
+      OWN_SUBMISSION_CLASSES,
+      ["uploadform"],
+      exerciseId,
+      unitId,
+    ),
+  );
+  const headers = $("table thead tr")
+    .first()
+    .children("th, td")
+    .toArray()
+    .map((th) => clean($(th).text()).toLowerCase());
+  const column = (pattern: RegExp) => headers.findIndex((h) => pattern.test(h));
+  const titleColumn = column(/file|datei/);
+  const dateColumn = column(/date|datum/);
+  const ownerColumn = column(/uploaded by|hochgeladen|owner|von/);
+  const lateColumn = column(/late|verspät/);
+  const files: ParsedOwnSubmissionScreen["files"] = [];
+  $('input[name="delivered[]"]').each((_, node) => {
+    const id = $(node).attr("value") || "";
+    if (!validObjectId(id)) return;
+    const row = $(node).closest("tr");
+    const cells = row.children("td");
+    const label =
+      clean(row.find(`label[for="deli_${id}"]`).text()) ||
+      clean(row.find("label").first().text());
+    const cellText = (index: number) =>
+      index >= 0 ? clean(cells.eq(index).text()) : "";
+    const title =
+      (titleColumn >= 0 ? cellText(titleColumn) : "") || label;
+    if (!title) return;
+    const lateCell = lateColumn >= 0 ? cells.eq(lateColumn) : null;
+    const late =
+      !lateCell || !lateCell.length
+        ? null
+        : lateCell.find(".warning").length > 0 ||
+            /^(yes|ja)\b/i.test(cellText(lateColumn))
+          ? true
+          : /^(no|nein)\b/i.test(cellText(lateColumn))
+            ? false
+            : null;
+    const rowDownloadUrl = row
+      .find("a[href]")
+      .toArray()
+      .flatMap((a) => {
+        const url = upstreamLink($(a).attr("href") || "", source);
+        return url ? [url] : [];
+      })
+      .find((url) => {
+        if (
+          !exerciseChainCommand(
+            url,
+            OWN_SUBMISSION_CLASSES,
+            ["download"],
+            exerciseId,
+            unitId,
+          )
+        )
+          return false;
+        const delivered = new URL(url).searchParams.getAll("delivered");
+        return delivered.length === 1 && delivered[0] === id;
+      });
+    files.push({
+      id,
+      title,
+      date: dateColumn >= 0 ? cellText(dateColumn) : "",
+      late,
+      owner: ownerColumn >= 0 ? cellText(ownerColumn) : "",
+      downloadUrl: rowDownloadUrl,
+    });
+  });
+  const lateWarning = $(".warning")
+    .toArray()
+    .some(
+      (node) =>
+        !$(node).closest("tr").find('input[name="delivered[]"]').length &&
+        /late|verspät/i.test(clean($(node).text())),
+    );
+  const tableTitle = $("h1, h2, h3, .ilTableTitle")
+    .toArray()
+    .some((node) =>
+      /submitted files|abgegebene dateien/i.test(clean($(node).text())),
+    );
+  return {
+    recognized: files.length > 0 || !!uploadFormUrl || tableTitle,
+    files,
+    uploadFormUrl,
+    lateWarning,
+  };
+}
+export type ParsedOwnUploadForm = {
+  form: ParsedForm;
+  deliverField: string;
+  uploadUrl: string;
+  maxFiles: number;
+  maxFileSize: number;
+};
+const MAX_SANE_FILE_SIZE = 512 * 1024 * 1024;
+/** uploadForm: the addUpload form plus the literal Dropzone init arguments
+ * (upload URL, identifier parameter, limits, disabled/chunked switches). */
+export function parseOwnUploadForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): ParsedOwnUploadForm | null {
+  const $ = load(html);
+  const initCalls = $("script")
+    .toArray()
+    .flatMap((script) =>
+      literalCallArguments($(script).text(), [
+        "il",
+        "UI",
+        "Input",
+        "File",
+        "init",
+      ]),
+    );
+  const deliverName = (name: string) =>
+    /^props\[deliver\]\[[^\]]+\](\[\])?$/.test(name);
+  for (const form of $("form").toArray()) {
+    const $form = $(form);
+    const action = upstreamLink($form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        OWN_SUBMISSION_CLASSES,
+        ["addupload"],
+        exerciseId,
+        unitId,
+      )
+    )
+      continue;
+    const candidates = $form
+      .find('input[type="hidden"]')
+      .toArray()
+      .filter((node) => {
+        const input = $(node);
+        const name = input.attr("name") || "";
+        return (
+          deliverName(name) &&
+          !input.is(":disabled") &&
+          !input.closest("fieldset[disabled]").length
+        );
+      })
+      .map((node) => $(node).attr("name")!);
+    if (!candidates.length) {
+      // The dynamic input lives in the preview <template>; some parsers keep
+      // template contents apart from the form subtree, so retry there.
+      for (const template of $form.find("template").toArray()) {
+        const inner = load(`<form>${$(template).html() || ""}</form>`);
+        const found = inner("input[type=hidden]")
+          .toArray()
+          .map((node) => inner(node).attr("name") || "")
+          .find(
+            (name) =>
+              deliverName(name) && !inner(`input[name="${name}"]`).is(":disabled"),
+          );
+        if (found) candidates.push(found);
+      }
+    }
+    if (!candidates.length) continue;
+    const fields = formFields($, $form);
+    if (!formScopeMatches(action, fields)) continue;
+    for (const args of initCalls) {
+      const [uploadHref, , identifier, , maxFiles, maxFileSize, , disabled, , chunked] =
+        [
+          args[1],
+          args[2],
+          args[3],
+          args[4],
+          args[5],
+          args[6],
+          args[7],
+          args[8],
+          args[9],
+          args[10],
+        ];
+      if (
+        typeof uploadHref !== "string" ||
+        identifier !== "filename" ||
+        disabled !== false ||
+        chunked !== false ||
+        typeof maxFiles !== "number" ||
+        !Number.isInteger(maxFiles) ||
+        maxFiles < 1 ||
+        maxFiles > 10_000 ||
+        typeof maxFileSize !== "number" ||
+        !Number.isInteger(maxFileSize) ||
+        maxFileSize < 1 ||
+        maxFileSize > MAX_SANE_FILE_SIZE
+      )
+        continue;
+      const uploadUrl = upstreamLink(uploadHref, source);
+      if (
+        !uploadUrl ||
+        !exerciseChainCommand(
+          uploadUrl,
+          [UPLOAD_HANDLER_CLASS],
+          ["upload"],
+          exerciseId,
+          unitId,
+          true,
+        )
+      )
+        continue;
+      return {
+        form: { action, fields },
+        deliverField: candidates[0],
+        uploadUrl,
+        maxFiles,
+        maxFileSize,
+      };
+    }
+  }
+  return null;
 }

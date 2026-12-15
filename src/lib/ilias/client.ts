@@ -1,4 +1,4 @@
-import { upstreamTransport } from "./upstream-transport";
+import { upstreamTransport, uploadAgent } from "./upstream-transport";
 import { CookieJar } from "tough-cookie";
 import { upstreamUrl } from "./config";
 import {
@@ -55,19 +55,60 @@ function isReadOnlySearchAction(action: URL) {
     (cmd === "post" && fallbackCmd === "remotesearch")
   );
 }
+/** Hard cap for one multipart upload call (all file parts together). */
+export const MAX_MULTIPART_BYTES = 64 * 1024 * 1024;
+function validateMultipart(formData: FormData) {
+  let total = 0;
+  for (const value of formData.values()) {
+    if (typeof value === "string") continue;
+    const file = value as unknown as { size: number; name?: string };
+    if (file.size === 0)
+      throw new IliasError("One of the selected files is empty.", 400);
+    total += file.size;
+    if (total > MAX_MULTIPART_BYTES)
+      throw new IliasError(
+        "The selected files are larger than the 64 MiB upload limit.",
+        413,
+      );
+    const name = file.name;
+    if (
+      !name ||
+      name === "." ||
+      name === ".." ||
+      /[/\\\x00-\x1f\x7f]/.test(name)
+    )
+      throw new IliasError(
+        "A selected file has an unsafe name. Choose the file again.",
+        400,
+      );
+  }
+  if (total === 0)
+    throw new IliasError("No file was selected for upload.", 400);
+}
 export async function fetchUpstream(
   session: Session,
   target: string,
   options: {
     file?: boolean;
     form?: URLSearchParams;
+    multipart?: FormData;
     readOnlyForm?: true;
     /** Object kind for the read-only write gate (exercises by default). */
     writeKind?: "exc" | "frm";
     /** Fallback object id when the form action carries no ref_id. */
     writeId?: string;
+    /** Bounded per-request timeout (multipart uploads default higher). */
+    timeoutMs?: number;
   } = {},
 ) {
+  if (options.form && options.multipart)
+    throw new IliasError("Invalid upload request.", 400);
+  if (options.multipart) {
+    validateMultipart(options.multipart);
+    const action = upstreamUrl(session.instance, target);
+    const id = action.searchParams.get("ref_id") || options.writeId || "";
+    requireLiveWrite(session, options.writeKind ?? "exc", id);
+  }
   if (options.form) {
     const action = upstreamUrl(session.instance, target);
     if (options.readOnlyForm) {
@@ -83,6 +124,11 @@ export async function fetchUpstream(
   }
   const readOnly = Boolean(options.readOnlyForm);
   let form = options.form;
+  const multipart = options.multipart;
+  const timeoutMs = Math.min(
+    Math.max(options.timeoutMs ?? (multipart ? 180_000 : 25_000), 1_000),
+    300_000,
+  );
   const jar = session.jar ? CookieJar.fromJSON(session.jar) : new CookieJar();
   const rotations: { cookie: string; url: string }[] = [];
   let url = upstreamUrl(session.instance, target);
@@ -92,27 +138,44 @@ export async function fetchUpstream(
       response = await upstreamTransport.fetch(url, {
         redirect: "manual",
         cache: "no-store",
-        method: form ? "POST" : "GET",
-        ...(form ? { body: form.toString() } : {}),
+        method: form || multipart ? "POST" : "GET",
+        ...(form
+          ? { body: form.toString() }
+          : multipart
+            ? // Undici sets the multipart Content-Type and boundary itself.
+              { body: multipart }
+            : {}),
         headers: {
           Cookie: await jar.getCookieString(url.href),
           "User-Agent": "Achilias/0.1 (personal ILIAS frontend)",
-          Accept: options.file ? "*/*" : "text/html",
-          ...(form
+          Accept: multipart
+            ? "application/json"
+            : options.file
+              ? "*/*"
+              : "text/html",
+          ...(form || multipart
             ? {
-                "Content-Type": "application/x-www-form-urlencoded",
+                ...(form
+                  ? {
+                      "Content-Type":
+                        "application/x-www-form-urlencoded",
+                    }
+                  : {}),
                 Origin: new URL(session.instance).origin,
                 Referer: url.href,
               }
             : {}),
         },
-        signal: AbortSignal.timeout(25_000),
-      });
+        ...(multipart
+          ? ({ dispatcher: uploadAgent } as Record<string, unknown>)
+          : {}),
+        signal: AbortSignal.timeout(timeoutMs),
+      } as RequestInit);
     } catch {
       throw new IliasError(
         readOnly
           ? "ILIAS search did not finish. Try again."
-          : options.form
+          : options.form || options.multipart
             ? "The ILIAS request did not finish. Changes may already have been saved; check ILIAS before retrying."
             : "ILIAS could not be reached. Check your connection and try again.",
       );
@@ -122,6 +185,15 @@ export async function fetchUpstream(
       rotations.push({ cookie, url: url.href });
     }
     if ([301, 302, 303, 307, 308].includes(response.status)) {
+      if (multipart) {
+        // A redirect instead of the upload handler's JSON confirmation is
+        // ambiguous: never replay a multipart POST to a different target.
+        await response.body?.cancel();
+        throw new IliasError(
+          "ILIAS interrupted the file upload instead of confirming it. The file may already have been saved; check ILIAS before retrying.",
+          409,
+        );
+      }
       if (form && [307, 308].includes(response.status)) {
         await response.body?.cancel();
         throw new IliasError(

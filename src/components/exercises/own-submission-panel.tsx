@@ -1,0 +1,353 @@
+"use client";
+import { useRef, useState, useTransition } from "react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, XCircle } from "lucide-react";
+import { toast } from "sonner";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardContent,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Item,
+  ItemActions,
+  ItemContent,
+  ItemDescription,
+  ItemGroup,
+  ItemMedia,
+  ItemTitle,
+} from "@/components/ui/item";
+import { Input } from "@/components/ui/input";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { OriginalLink } from "@/components/navigation/original-link";
+import { SubmissionDownload } from "./submission-download";
+import type {
+  OwnSubmission,
+  OwnSubmissionFile,
+  OwnSubmissionOutcome,
+} from "@/lib/ilias/exercise-types";
+const MAX_FILE_BYTES = 64 * 1024 * 1024;
+function formatSize(bytes: number) {
+  if (bytes >= 1024 * 1024)
+    return `${Math.round((bytes / (1024 * 1024)) * 10) / 10} MiB`;
+  if (bytes >= 1024) return `${Math.round(bytes / 1024)} KiB`;
+  return `${bytes} B`;
+}
+export function OwnSubmissionPanel({
+  exerciseId,
+  unitId,
+  demo,
+  connection,
+  writeAllowed,
+  panel,
+  deadline,
+}: {
+  exerciseId: string;
+  unitId: string;
+  demo: boolean;
+  connection: string;
+  writeAllowed: boolean;
+  panel: OwnSubmission;
+  deadline?: string;
+}) {
+  const [files, setFiles] = useState<OwnSubmissionFile[]>(panel.files);
+  const [maxFiles, setMaxFiles] = useState(panel.maxFiles);
+  const [selected, setSelected] = useState<File[]>([]);
+  const [outcomes, setOutcomes] = useState<OwnSubmissionOutcome[]>([]);
+  const [error, setError] = useState("");
+  const [pending, startTransition] = useTransition();
+  const inputRef = useRef<HTMLInputElement>(null);
+  // Reset local upload state when the server panel prop is refreshed.
+  const [prevPanel, setPrevPanel] = useState(panel);
+  if (panel !== prevPanel) {
+    setPrevPanel(panel);
+    setFiles(panel.files);
+    setMaxFiles(panel.maxFiles);
+  }
+  const perFileLimit = Math.min(
+    panel.maxFileSize ?? MAX_FILE_BYTES,
+    MAX_FILE_BYTES,
+  );
+  const remaining = maxFiles ?? Number.POSITIVE_INFINITY;
+  async function uploadDemo() {
+    const added: OwnSubmissionFile[] = selected.map((file, index) => ({
+      id: `demo-${Date.now()}-${index}`,
+      title: file.name,
+      date: "Demo submission",
+      late: false,
+      owner: "",
+    }));
+    setFiles((current) => [...current, ...added]);
+    setOutcomes(
+      selected.map((file) => ({
+        name: file.name,
+        status: "confirmed" as const,
+        message: "Added to this demo only; nothing was sent to ILIAS.",
+      })),
+    );
+    toast.success("Demo files added locally");
+  }
+  async function uploadLive() {
+    const results: OwnSubmissionOutcome[] = [];
+    for (const file of selected) {
+      if (file.size === 0) {
+        results.push({
+          name: file.name,
+          status: "failed",
+          message: "This file is empty.",
+        });
+        continue;
+      }
+      if (file.size > perFileLimit) {
+        results.push({
+          name: file.name,
+          status: "failed",
+          message: `This file is larger than the ${formatSize(perFileLimit)} limit.`,
+        });
+        continue;
+      }
+      const body = new FormData();
+      body.append("files", file);
+      let response: Response;
+      try {
+        response = await fetch(
+          `/api/exercises/${exerciseId}/units/${unitId}/own-submissions`,
+          {
+            method: "POST",
+            headers: { "x-achilias-connection": connection },
+            body,
+            cache: "no-store",
+          },
+        );
+      } catch {
+        results.push({
+          name: file.name,
+          status: "unverified",
+          message:
+            "The upload did not finish. The file may already have been saved; check ILIAS before retrying.",
+        });
+        break;
+      }
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        files?: OwnSubmissionFile[];
+        maxFiles?: number;
+        outcomes?: OwnSubmissionOutcome[];
+        panel?: OwnSubmission;
+      } | null;
+      if (!response.ok || !data?.outcomes?.length) {
+        results.push({
+          name: file.name,
+          status: "failed",
+          message: data?.error || "ILIAS did not accept this file.",
+        });
+        if ([401, 403].includes(response.status)) break;
+        continue;
+      }
+      results.push(...data.outcomes);
+      if (data.panel) {
+        setFiles(
+          data.panel.files.map((file) => ({
+            id: file.id,
+            title: file.title,
+            date: file.date,
+            late: file.late,
+            owner: file.owner,
+          })),
+        );
+        setMaxFiles(data.panel.maxFiles);
+      }
+      const outcome = data.outcomes[0];
+      if (
+        outcome &&
+        (outcome.status === "unconfirmed" || outcome.status === "unverified")
+      )
+        break;
+    }
+    setOutcomes(results);
+    if (results.some((outcome) => outcome.status === "confirmed"))
+      toast.success("Files submitted to ILIAS");
+    else if (results.length)
+      toast.error("Some files were not submitted. See details below.");
+  }
+  function onUpload() {
+    if (!selected.length || pending) return;
+    setError("");
+    setOutcomes([]);
+    startTransition(async () => {
+      try {
+        if (demo) await uploadDemo();
+        else await uploadLive();
+      } catch (caught) {
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : "The upload could not finish.",
+        );
+      } finally {
+        setSelected([]);
+        if (inputRef.current) inputRef.current.value = "";
+      }
+    });
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Your submission</CardTitle>
+        <CardDescription>
+          Files you have handed in for this unit.
+          {deadline ? ` Deadline: ${deadline}.` : ""}
+          {panel.lateWarning
+            ? " ILIAS warns that the deadline has passed; late submissions may still be accepted."
+            : ""}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {panel.lateWarning && (
+          <Alert variant="destructive">
+            <AlertTriangle />
+            <AlertTitle>Late submission</AlertTitle>
+            <AlertDescription>
+              ILIAS shows an extended-deadline warning for this unit.
+            </AlertDescription>
+          </Alert>
+        )}
+        {files.length ? (
+          <ItemGroup aria-label="Your submitted files">
+            {files.map((file) => (
+              <Item key={`${file.id || "title"}:${file.title}:${file.date}`} variant="outline" className="flex-wrap">
+                <ItemMedia variant="icon">
+                  <FileUp />
+                </ItemMedia>
+                <ItemContent className="min-w-0">
+                  <ItemTitle className="max-w-full line-clamp-none break-all">
+                    {file.title}
+                  </ItemTitle>
+                  <ItemDescription>
+                    {file.date || "Date not shown by ILIAS"}
+                    {file.owner ? ` · ${file.owner}` : ""}
+                  </ItemDescription>
+                  {file.late && (
+                    <div className="flex flex-wrap gap-2">
+                      <Badge variant="outline">Late / Verspätet</Badge>
+                    </div>
+                  )}
+                </ItemContent>
+                {file.id && (
+                  <ItemActions>
+                    <SubmissionDownload
+                      href={
+                        demo
+                          ? "/api/files/301?demo=1"
+                          : `/api/exercises/${exerciseId}/units/${unitId}/own-submissions?delivered=${file.id}`
+                      }
+                      name={file.title}
+                    />
+                  </ItemActions>
+                )}
+              </Item>
+            ))}
+          </ItemGroup>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            No files submitted yet.
+          </p>
+        )}
+        {panel.canUpload ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              onUpload();
+            }}
+          >
+            <label htmlFor="own-submission-files" className="text-sm font-medium">
+              Add files
+            </label>
+            <div className="flex flex-wrap items-center gap-3">
+              <Input
+                ref={inputRef}
+                id="own-submission-files"
+                type="file"
+                multiple
+                className="w-full sm:max-w-sm"
+                disabled={
+                  pending || !writeAllowed || remaining <= 0
+                }
+                onChange={(event) =>
+                  setSelected([...(event.target.files ?? [])])
+                }
+              />
+              <Button
+                type="submit"
+                disabled={
+                  pending ||
+                  !writeAllowed ||
+                  !selected.length ||
+                  remaining <= 0
+                }
+              >
+                {pending ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <FileUp data-icon="inline-start" />
+                )}
+                {selected.length > 1
+                  ? `Upload ${selected.length} files`
+                  : "Upload file"}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {Number.isFinite(remaining)
+                ? `Up to ${remaining} more file${remaining === 1 ? "" : "s"}`
+                : "Several files"}
+              {`, up to ${formatSize(perFileLimit)} each. Files are uploaded one at a time and confirmed in ILIAS.`}
+              {!writeAllowed &&
+                " Live uploads are disabled by your read-only preference."}
+            </p>
+          </form>
+        ) : (
+          <p className="text-sm text-muted-foreground">
+            ILIAS is not offering a file upload for this unit right now (for
+            example, no team is assigned or the deadline has passed). You can
+            still review the files listed above.
+          </p>
+        )}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        {outcomes.length > 0 && (
+          <ul aria-label="Upload results" className="flex flex-col gap-2">
+            {outcomes.map((outcome, index) => (
+              <li
+                key={`${outcome.name}:${index}`}
+                className="flex items-start gap-2 text-sm"
+              >
+                {outcome.status === "confirmed" ? (
+                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
+                ) : (
+                  <XCircle className="mt-0.5 size-4 shrink-0 text-destructive" />
+                )}
+                <span>
+                  <span className="font-medium">{outcome.name}</span>:{" "}
+                  {outcome.message}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </CardContent>
+      <CardFooter>
+        <OriginalLink href={panel.sourceUrl}>
+          Open your submission in ILIAS
+        </OriginalLink>
+      </CardFooter>
+    </Card>
+  );
+}

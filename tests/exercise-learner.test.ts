@@ -1,0 +1,474 @@
+import { upstreamTransport } from "../src/lib/ilias/upstream-transport";
+import { afterEach, expect, mock, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import {
+  exerciseChainCommand,
+  parseOwnPresentation,
+  parseOwnSubmissionScreen,
+  parseOwnUploadForm,
+} from "../src/lib/ilias/exercise-parser";
+import {
+  getOwnSubmissionDownload,
+  submitOwnSubmission,
+} from "../src/lib/ilias/exercise";
+import type { Session } from "../src/lib/ilias/session";
+const base = "https://ilias.uni-freiburg.de/";
+const rootUrl =
+  base + "ilias.php?ref_id=401&cmdClass=ilObjExerciseGUI&cmd=showOverview";
+const screenUrl =
+  base +
+  "ilias.php?ref_id=401&cmdClass=ilExSubmissionFileGUI&cmdNode=7:21:33&cmd=submissionScreen&ass_id=501";
+const fixture = (name: string) =>
+  readFile(new URL(`./fixtures/exercise-learner-${name}.html`, import.meta.url), "utf8");
+const originalFetch = upstreamTransport.fetch;
+afterEach(() => {
+  upstreamTransport.fetch = originalFetch;
+});
+const session = (readOnly = false): Session => ({
+  readOnly,
+  id: "00000000-0000-0000-0000-000000000000",
+  instance: base,
+  createdAt: Date.now(),
+  status: "pending",
+});
+const CLASSES = [
+  "ilAssignmentPresentationGUI",
+  "ilExSubmissionGUI",
+  "ilExSubmissionFileGUI",
+];
+test("chain validator accepts the cmdNode encoding and the repeated-cmdClass encoding, rejects wrong order, wrong ref and duplicates", () => {
+  expect(
+    exerciseChainCommand(
+      screenUrl,
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(true);
+  expect(
+    exerciseChainCommand(
+      base +
+        "ilias.php?ref_id=401&cmdClass=ilAssignmentPresentationGUI&cmdClass=ilExSubmissionGUI&cmdClass=ilExSubmissionFileGUI&cmd=submissionScreen&ass_id=501",
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(true);
+  expect(
+    exerciseChainCommand(
+      base +
+        "ilias.php?ref_id=401&cmdClass=ilExSubmissionGUI&cmdClass=ilAssignmentPresentationGUI&cmdClass=ilExSubmissionFileGUI&cmd=submissionScreen&ass_id=501",
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(false);
+  expect(
+    exerciseChainCommand(
+      screenUrl.replace("ref_id=401", "ref_id=999"),
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(false);
+  expect(
+    exerciseChainCommand(
+      screenUrl.replace("ass_id=501", "ass_id=502"),
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(false);
+  expect(
+    exerciseChainCommand(
+      screenUrl + "&cmd=download",
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(false);
+  // No cmdNode token for a multi-class chain in the single-cmdClass encoding.
+  expect(
+    exerciseChainCommand(
+      base +
+        "ilias.php?ref_id=401&cmdClass=ilExSubmissionFileGUI&cmd=submissionScreen&ass_id=501",
+      CLASSES,
+      ["submissionscreen"],
+      "401",
+      "501",
+    ),
+  ).toBe(false);
+});
+test("submission screen parser keeps delivered files with validated downloads and the uploadForm link", async () => {
+  const parsed = parseOwnSubmissionScreen(
+    await fixture("submission"),
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(parsed.recognized).toBe(true);
+  expect(parsed.files.map((file) => [file.id, file.title, file.date])).toEqual([
+    ["801", "algorithms-exercises.pdf", "08. Nov 2026, 14:32"],
+    ["802", "proof-notes.txt", "08. Nov 2026, 14:35"],
+  ]);
+  expect(parsed.files[0].downloadUrl).toContain("cmd=download");
+  expect(parsed.files[0].downloadUrl).toContain("delivered=801");
+  expect(parsed.uploadFormUrl).toContain("cmd=uploadForm");
+  const tampered = (await fixture("submission"))
+    .replace("delivered=801", "delivered=802")
+    .replace("ass_id=501&delivered=802", "ass_id=502&delivered=802");
+  const parsedTampered = parseOwnSubmissionScreen(
+    tampered,
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(parsedTampered.files[0].downloadUrl).toBeUndefined();
+});
+test("upload form parser reads Dropzone init limits and rejects chunked, disabled, wrong-identifier and wrong-chain variants", async () => {
+  const html = await fixture("upload");
+  const parsed = parseOwnUploadForm(html, rootUrl, "401", "501");
+  expect(parsed).not.toBeNull();
+  expect(parsed!.deliverField).toBe("props[deliver][input_0][]");
+  expect(parsed!.maxFiles).toBe(18);
+  expect(parsed!.maxFileSize).toBe(33554432);
+  expect(parsed!.uploadUrl).toContain("cmdClass=ilRepoStandardUploadHandlerGUI");
+  expect(parsed!.uploadUrl).toContain("cmd=upload");
+  expect(parsed!.form.fields).toEqual([["csrf_token", "fresh-upload-token"]]);
+  // chunked = true (second-to-last init argument)
+  expect(
+    parseOwnUploadForm(
+      html.replace(", false, 2097152)", ", true, 2097152)"),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+  // identifier parameter must be exactly filename
+  expect(
+    parseOwnUploadForm(
+      html.replace("'filename', 0", "'mep_id', 0"),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+  // disabled input
+  expect(
+    parseOwnUploadForm(
+      html.replace(", false, {", ", true, {"),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+  // wrong ref in the upload handler URL
+  expect(
+    parseOwnUploadForm(
+      html.replace(/ref_id=401&cmdClass=ilRepoStandardUploadHandlerGUI/g, "ref_id=999&cmdClass=ilRepoStandardUploadHandlerGUI"),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+  // wrong form action chain
+  expect(
+    parseOwnUploadForm(
+      html.replace("cmd=addUpload", "cmd=deleteDelivered"),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+  // missing dynamic deliver input
+  expect(
+    parseOwnUploadForm(
+      html.replace('name="props[deliver][input_0][]"', 'name="other[]"'),
+      rootUrl,
+      "401",
+      "501",
+    ),
+  ).toBeNull();
+});
+test("presentation parser finds the submission link, and the no-team property without an upload affordance", async () => {
+  const withLink = parseOwnPresentation(
+    await fixture("presentation"),
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(withLink.submissionUrl).toContain("cmd=submissionScreen");
+  expect(withLink.submittedTitles).toEqual([
+    "algorithms-exercises.pdf",
+    "proof-notes.txt",
+  ]);
+  const noTeam = parseOwnPresentation(
+    await fixture("presentation-noteam"),
+    rootUrl,
+    "401",
+    "502",
+  );
+  expect(noTeam.submissionUrl).toBeUndefined();
+  expect(noTeam.submittedTitles).toEqual([]);
+});
+type FakeFile = { id: string; title: string; date: string };
+async function learnerUpstream() {
+  const [root, presentation, uploadTemplate] = await Promise.all([
+    fixture("root"),
+    fixture("presentation"),
+    fixture("upload"),
+  ]);
+  const state = {
+    files: [
+      { id: "801", title: "algorithms-exercises.pdf", date: "08. Nov 2026, 14:32" },
+      { id: "802", title: "proof-notes.txt", date: "08. Nov 2026, 14:35" },
+    ] as FakeFile[],
+    step1: "ok" as "ok" | "fail" | "redirect" | "garbage",
+    step2: "ok" as "ok" | "fail",
+    step1Calls: [] as { name: string; size: number; field: string }[],
+    step2Calls: [] as URLSearchParams[],
+    getCount: 0,
+  };
+  const screenHtml = () =>
+    `<!doctype html><html><body><a href="logout.php">Logout</a><h1>Übung 01</h1>` +
+    `<div><a href="${screenUrl.replace("cmd=submissionScreen", "cmd=uploadForm")}">Add file</a></div>` +
+    `<table><thead><tr><th></th><th>Filename</th><th>Date</th><th>Action</th></tr></thead><tbody>` +
+    state.files
+      .map(
+        (file) =>
+          `<tr><td><input type="checkbox" id="deli_${file.id}" name="delivered[]" value="${file.id}"></td>` +
+          `<td><label for="deli_${file.id}">${file.title}</label></td><td>${file.date}</td>` +
+          `<td><a href="${screenUrl.replace("cmd=submissionScreen", `cmd=download&delivered=${file.id}`)}">Download</a></td></tr>`,
+      )
+      .join("") +
+    `</tbody></table></body></html>`;
+  const uploadHtml = () =>
+    uploadTemplate.replace(", 18, 33554432,", `, ${20 - state.files.length}, 33554432,`);
+  upstreamTransport.fetch = mock(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("goto.php"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: rootUrl },
+        });
+      const cmd = target.searchParams.get("cmd") || "";
+      const cmdClass = target.searchParams.get("cmdClass") || "";
+      if (init?.method === "POST") {
+        if (cmd === "upload" && cmdClass === "ilRepoStandardUploadHandlerGUI") {
+          const body = init.body as FormData;
+          const entry = body.get("file");
+          if (!entry || typeof entry === "string")
+            throw new Error("missing file part");
+          state.step1Calls.push({
+            name: entry.name,
+            size: entry.size,
+            field: "file",
+          });
+          if (state.step1 === "redirect")
+            return new Response(null, {
+              status: 302,
+              headers: { location: screenUrl },
+            });
+          if (state.step1 === "garbage")
+            return new Response("not json", {
+              headers: { "content-type": "text/html" },
+            });
+          if (state.step1 === "fail")
+            return new Response(
+              JSON.stringify({ status: 0, message: "Rejected by handler" }),
+              { headers: { "content-type": "application/json" } },
+            );
+          return new Response(
+            JSON.stringify({ status: 1, filename: entry.name }),
+            { headers: { "content-type": "application/json" } },
+          );
+        }
+        if (cmd === "addUpload") {
+          const fields = new URLSearchParams(
+            typeof init.body === "string" ? init.body : "",
+          );
+          state.step2Calls.push(fields);
+          if (state.step2 === "fail")
+            return new Response(
+              '<html><body><div class="ilFormAlert">Invalid file</div></body></html>',
+              { headers: { "content-type": "text/html" } },
+            );
+          const title = fields.get("props[deliver][input_0][]") || "";
+          state.files.push({
+            id: String(900 + state.files.length),
+            title,
+            date: "09. Nov 2026, 18:00",
+          });
+          return new Response(null, {
+            status: 302,
+            headers: { location: screenUrl },
+          });
+        }
+        throw new Error(`Unexpected POST ${target.href}`);
+      }
+      state.getCount++;
+      if (cmdClass === "ilAssignmentPresentationGUI")
+        return new Response(presentation, {
+          headers: { "content-type": "text/html" },
+        });
+      if (cmd === "submissionScreen")
+        return new Response(screenHtml(), {
+          headers: { "content-type": "text/html" },
+        });
+      if (cmd === "uploadForm")
+        return new Response(uploadHtml(), {
+          headers: { "content-type": "text/html" },
+        });
+      return new Response(root, { headers: { "content-type": "text/html" } });
+    },
+  ) as unknown as typeof fetch;
+  return state;
+}
+const pdf = (name = "solution.pdf", size = 12) => ({
+  name,
+  type: "application/pdf",
+  data: new Uint8Array(size).fill(7),
+});
+test("happy path stages via multipart, posts the returned filename to addUpload, and verifies by re-reading the submission screen", async () => {
+  const server = await learnerUpstream();
+  const result = await submitOwnSubmission(session(), "401", "501", [pdf()]);
+  expect(result.outcomes).toEqual([
+    { name: "solution.pdf", status: "confirmed", message: "Submitted to ILIAS." },
+  ]);
+  expect(server.step1Calls).toEqual([
+    { name: "solution.pdf", size: 12, field: "file" },
+  ]);
+  expect(server.step2Calls).toHaveLength(1);
+  expect(server.step2Calls[0].get("props[deliver][input_0][]")).toBe(
+    "solution.pdf",
+  );
+  expect(server.step2Calls[0].get("csrf_token")).toBe("fresh-upload-token");
+  expect(result.panel.files.map((file) => file.title)).toContain("solution.pdf");
+  expect(result.panel.files.every((file) => !file.downloadUrl)).toBe(true);
+});
+test("multiple files upload sequentially and verify against the filename multiset", async () => {
+  const server = await learnerUpstream();
+  const result = await submitOwnSubmission(session(), "401", "501", [
+    pdf("a.pdf", 3),
+    pdf("a.pdf", 4),
+    pdf("b.pdf", 5),
+  ]);
+  expect(result.outcomes.map((outcome) => outcome.status)).toEqual([
+    "confirmed",
+    "confirmed",
+    "confirmed",
+  ]);
+  expect(server.step1Calls.map((call) => call.name)).toEqual([
+    "a.pdf",
+    "a.pdf",
+    "b.pdf",
+  ]);
+  expect(server.step2Calls).toHaveLength(3);
+});
+test("step 1 status other than 1 fails the file and never reaches step 2", async () => {
+  const server = await learnerUpstream();
+  server.step1 = "fail";
+  const result = await submitOwnSubmission(session(), "401", "501", [pdf()]);
+  expect(result.outcomes[0].status).toBe("failed");
+  expect(result.outcomes[0].message).toContain("Rejected by handler");
+  expect(server.step1Calls).toHaveLength(1);
+  expect(server.step2Calls).toHaveLength(0);
+});
+test("a redirect or garbage reply at step 1 is unverified, halts the batch and is never retried", async () => {
+  for (const mode of ["redirect", "garbage"] as const) {
+    const server = await learnerUpstream();
+    server.step1 = mode;
+    const result = await submitOwnSubmission(session(), "401", "501", [
+      pdf("one.pdf"),
+      pdf("two.pdf"),
+    ]);
+    expect(result.outcomes.map((outcome) => outcome.status)).toEqual([
+      "unverified",
+      "skipped",
+    ]);
+    expect(server.step1Calls).toHaveLength(1);
+    expect(server.step2Calls).toHaveLength(0);
+  }
+});
+test("step 1 ok plus a rejected step 2 is reported as saved but unconfirmed", async () => {
+  const server = await learnerUpstream();
+  server.step2 = "fail";
+  const result = await submitOwnSubmission(session(), "401", "501", [pdf()]);
+  expect(result.outcomes[0].status).toBe("unconfirmed");
+  expect(result.outcomes[0].message).toContain("Check ILIAS");
+  expect(server.step1Calls).toHaveLength(1);
+  expect(server.step2Calls).toHaveLength(1);
+});
+test("read-only preference, empty files, path names and oversize files are rejected before any upload dispatch", async () => {
+  const server = await learnerUpstream();
+  await expect(
+    submitOwnSubmission(session(true), "401", "501", [pdf()]),
+  ).rejects.toMatchObject({ status: 403 });
+  expect(server.step1Calls).toHaveLength(0);
+  await expect(
+    submitOwnSubmission(session(), "401", "501", [
+      { name: "empty.pdf", data: new Uint8Array(0) },
+    ]),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    submitOwnSubmission(session(), "401", "501", [
+      { name: "../evil.pdf", data: new Uint8Array(3) },
+    ]),
+  ).rejects.toMatchObject({ status: 400 });
+  await expect(
+    submitOwnSubmission(session(), "401", "501", [
+      { name: "big.pdf", data: new Uint8Array(33554432 + 1) },
+    ]),
+  ).rejects.toMatchObject({ status: 413 });
+  expect(server.step1Calls).toHaveLength(0);
+  expect(server.step2Calls).toHaveLength(0);
+});
+test("own-file downloads are rediscovered from the fresh table and unknown ids are refused", async () => {
+  const server = await learnerUpstream();
+  void server;
+  const found = await getOwnSubmissionDownload(session(), "401", "501", "801");
+  expect(found.title).toBe("algorithms-exercises.pdf");
+  expect(found.url).toContain("delivered=801");
+  await expect(
+    getOwnSubmissionDownload(session(), "401", "501", "999"),
+  ).rejects.toMatchObject({ status: 403 });
+});
+test("demo exercise state carries a learner panel fixture with upload affordance", async () => {
+  const { demoExercise } = await import("../src/lib/ilias/exercise-demo");
+  const { emptyPage } = await import("../src/lib/ilias/workspace-context");
+  const state = demoExercise({
+    readOnly: false,
+    writeAllowed: true,
+    exerciseId: "401",
+    unitId: "501",
+    creating: false,
+    units: [],
+    submissions: [],
+    submissionsKnown: false,
+    settings: null,
+    canCreate: false,
+    tutor: true,
+    recognized: false,
+    hasMore: false,
+    sourceUrl: base,
+    ownSubmission: null,
+    workspace: {
+      readOnly: false,
+      mode: "demo",
+      instance: base,
+      instanceName: "demo",
+      userName: "Alex",
+      page: emptyPage(base),
+    },
+  } as Parameters<typeof demoExercise>[0]);
+  expect(state.ownSubmission?.recognized).toBe(true);
+  expect(state.ownSubmission?.canUpload).toBe(true);
+  expect(state.ownSubmission?.files).toHaveLength(2);
+});

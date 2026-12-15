@@ -61,6 +61,33 @@ export type ExerciseState = {
   recognized: boolean;
   hasMore: boolean;
   sourceUrl: string;
+  ownSubmission: OwnSubmission | null;
+};
+/** One file the learner has already handed in. The id is empty when ILIAS
+ * only listed the title (the no-upload panel path). downloadUrl is
+ * server-side only and stripped before the state reaches the browser. */
+export type OwnSubmissionFile = {
+  id: string;
+  title: string;
+  date: string;
+  late: boolean | null;
+  owner: string;
+  downloadUrl?: string;
+};
+/** The learner's own submission panel for one unit, when ILIAS offers one. */
+export type OwnSubmission = {
+  recognized: boolean;
+  canUpload: boolean;
+  files: OwnSubmissionFile[];
+  maxFiles?: number;
+  maxFileSize?: number;
+  lateWarning: boolean;
+  sourceUrl: string;
+};
+export type OwnSubmissionOutcome = {
+  name: string;
+  status: "confirmed" | "failed" | "unconfirmed" | "unverified" | "skipped";
+  message: string;
 };
 export function exerciseHref(
   exerciseId: string,

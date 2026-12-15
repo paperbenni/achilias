@@ -6,9 +6,9 @@ const nextConfig: NextConfig = {
   // Keep sanitize-html and its PostCSS dependency together for standalone tracing.
   serverExternalPackages: ["sanitize-html"],
   // Reuse visited pages briefly in this browser. No shared server data cache.
-  experimental: { staleTimes: { dynamic: 30, static: 30 } },
+  experimental: { agentUpgrade: "security", staleTimes: { dynamic: 30, static: 30 } },
   turbopack: {
-    rules: { "*.css": { loaders: ["@tailwindcss/turbopack"], as: "*.css" } },
+    rules: { "*.css": { loaders: ["@tailwindcss/turbopack"] } },
   },
   async headers() {
     return [

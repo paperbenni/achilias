@@ -1,9 +1,9 @@
 "use client";
+import { HtmlBasedBadge } from "@/components/navigation/parsed-html-notice";
 import { useEffect, useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { loadFeedback, sendFeedback } from "@/app/actions/exercises";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -81,7 +81,7 @@ export function FeedbackEditor({
         <DialogHeader>
           <DialogTitle>
             Learner feedback: {submission.name}{" "}
-            <Badge variant="outline">HTML-based</Badge>
+            <HtmlBasedBadge />
           </DialogTitle>
           <DialogDescription>
             {demo && "Demo only; no learner is notified. "}

@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import {
   createElement,
   useCallback,
@@ -228,7 +229,7 @@ export function QuickSearch({
             items: [],
             status: "error",
             hasMore: false,
-            error: error instanceof Error ? error.message : "Could not load your courses.",
+            error: errorMessage(error, "Could not load your courses."),
           });
       }
     })();
@@ -258,7 +259,7 @@ export function QuickSearch({
         return readSearchStream(response, controller.signal, rememberItems);
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setNearbyError(error instanceof Error ? error.message : "Nearby folder search failed.");
+        if (!controller.signal.aborted) setNearbyError(errorMessage(error, "Nearby folder search failed."));
       })
       .finally(() => { if (!controller.signal.aborted) setNearbyLoading(false); });
     return () => controller.abort();
@@ -323,7 +324,7 @@ export function QuickSearch({
         query: term,
         account: scope,
         message:
-          error instanceof Error ? error.message : "ILIAS search failed.",
+          errorMessage(error, "ILIAS search failed."),
       });
     } finally {
       if (searchAbort.current === controller) searchAbort.current = null;
@@ -401,7 +402,7 @@ export function QuickSearch({
     } catch (error) {
       if (request !== searchRequest.current || controller.signal.aborted) return;
       setDeepMoreError(
-        error instanceof Error ? error.message : "Could not load more results.",
+        errorMessage(error, "Could not load more results."),
       );
     } finally {
       if (searchAbort.current === controller) searchAbort.current = null;

@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import { useEffect, useId, useState } from "react";
 import { ParsedHtmlNotice } from "@/components/navigation/parsed-html-notice";
 import { loginUrl, normalizeInstance } from "@/lib/ilias/config";
@@ -124,7 +125,7 @@ export function ConnectForm({
       setStatus("pending");
     } catch (e) {
       setStatus("idle");
-      setError(e instanceof Error ? e.message : "Could not start sign-in.");
+      setError(errorMessage(e, "Could not start sign-in."));
     }
   }
   async function passwordConnect(event: React.FormEvent) {
@@ -144,7 +145,7 @@ export function ConnectForm({
       window.location.replace(destination);
     } catch (e) {
       setPassword("");
-      setError(e instanceof Error ? e.message : "Could not sign in.");
+      setError(errorMessage(e, "Could not sign in."));
     } finally {
       setPasswordBusy(false);
     }
@@ -166,7 +167,7 @@ export function ConnectForm({
       window.location.replace(destination);
     } catch (e) {
       setCookie("");
-      setError(e instanceof Error ? e.message : "Could not connect.");
+      setError(errorMessage(e, "Could not connect."));
     } finally {
       setCookieBusy(false);
     }

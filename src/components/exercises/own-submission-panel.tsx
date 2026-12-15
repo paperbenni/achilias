@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
@@ -240,7 +241,7 @@ export function OwnSubmissionPanel({
     } catch (caught) {
       setCandidates([]);
       toast.error(
-        caught instanceof Error ? caught.message : "Member search failed.",
+        errorMessage(caught, "Member search failed."),
       );
     } finally {
       setSearching(false);
@@ -337,9 +338,7 @@ export function OwnSubmissionPanel({
     } catch (caught) {
       setTeamTarget(null);
       toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "The team change could not finish. Check ILIAS before retrying.",
+        errorMessage(caught, "The team change could not finish. Check ILIAS before retrying."),
       );
     } finally {
       setTeamBusy(false);
@@ -391,9 +390,7 @@ export function OwnSubmissionPanel({
     } catch (caught) {
       setDeleteTarget(null);
       toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "The file could not be deleted. Check ILIAS before retrying.",
+        errorMessage(caught, "The file could not be deleted. Check ILIAS before retrying."),
       );
     } finally {
       setDeleting(false);
@@ -455,7 +452,7 @@ export function OwnSubmissionPanel({
         else toast.error("The ZIP upload was not confirmed. See details below.");
       } catch (caught) {
         setError(
-          caught instanceof Error ? caught.message : "The ZIP upload could not finish.",
+          errorMessage(caught, "The ZIP upload could not finish."),
         );
       } finally {
         setZipFile(null);
@@ -473,9 +470,7 @@ export function OwnSubmissionPanel({
         else await uploadLive();
       } catch (caught) {
         setError(
-          caught instanceof Error
-            ? caught.message
-            : "The upload could not finish.",
+          errorMessage(caught, "The upload could not finish."),
         );
       } finally {
         setSelected([]);

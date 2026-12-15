@@ -1,3 +1,4 @@
+import { errorMessage } from "../error-message";
 import { profileName } from "./profile-name";
 import { createHash } from "node:crypto";
 import { currentSession } from "./session";
@@ -66,7 +67,7 @@ export function loaderPage(workspace: Workspace, sourceUrl: string, title: strin
 
 /** Record a loader failure on the workspace in the shared fallback shape. */
 export function loaderError(workspace: Workspace, error: unknown, fallback: string) {
-  workspace.error = error instanceof Error ? error.message : fallback;
+  workspace.error = errorMessage(error, fallback);
 }
 
 /** Mark the requested object unavailable (no access / removed upstream). */

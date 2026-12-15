@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export default function ClaimSession() {
       window.location.replace("/");
     }
     void claim().catch((error) =>
-      setError(error instanceof Error ? error.message : "Could not connect."),
+      setError(errorMessage(error, "Could not connect.")),
     );
   }, []);
   return (

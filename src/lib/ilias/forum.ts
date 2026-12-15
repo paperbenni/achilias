@@ -522,14 +522,14 @@ export async function createForumPost(
       409,
     );
 
-  const fields = new URLSearchParams();
-  for (const [name, value] of parsed.fields) {
-    if (name === "subject" || name === "message" || name.toLowerCase() === parsed.button) continue;
-    fields.append(name, value);
-  }
-  fields.set("subject", subject);
-  fields.set("message", forumMessageHtml(message));
-  fields.append(parsed.button, parsed.buttonValue);
+  const fields = formToParams(parsed.fields, {
+    skipNames: ["subject", "message"],
+    set: [
+      ["subject", subject],
+      ["message", forumMessageHtml(message)],
+    ],
+    command: [parsed.button, parsed.buttonValue],
+  });
 
   const assertAttachments = (
     post: { attachments: { title: string }[] } | undefined,

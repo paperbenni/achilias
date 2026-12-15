@@ -1,3 +1,4 @@
+import { errorMessage } from "./error-message";
 import { IliasError } from "@/lib/ilias/errors";
 import { requireSameOrigin } from "@/lib/ilias/session";
 
@@ -12,7 +13,7 @@ export function errorResponse(
   fallback: { message: string; status: number },
 ) {
   return Response.json(
-    { error: error instanceof Error ? error.message : fallback.message },
+    { error: errorMessage(error, fallback.message) },
     {
       status: error instanceof IliasError ? error.status : fallback.status,
       headers: noStore,

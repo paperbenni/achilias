@@ -1,5 +1,6 @@
 "use client";
 
+import { errorMessage } from "@/lib/error-message";
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -77,9 +78,7 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
       router.refresh();
     } catch (e) {
       toast.error(
-        e instanceof Error
-          ? e.message
-          : "The peer review could not be saved. Check ILIAS before retrying.",
+        errorMessage(e, "The peer review could not be saved. Check ILIAS before retrying."),
       );
     } finally {
       setSaving(false);

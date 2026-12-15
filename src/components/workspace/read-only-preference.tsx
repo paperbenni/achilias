@@ -1,5 +1,6 @@
 "use client";
 
+import { errorMessage } from "@/lib/error-message";
 import { useOptimistic, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -37,7 +38,7 @@ export function ReadOnlyPreference({ data }: { data: Workspace }) {
                   if (!response.ok) throw new Error((await response.json()).error || "Could not save preference.");
                   router.refresh();
                 } catch (error) {
-                  toast.error(error instanceof Error ? error.message : "Could not save preference.");
+                  toast.error(errorMessage(error, "Could not save preference."));
                 }
               });
             }}

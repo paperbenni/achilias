@@ -1,6 +1,6 @@
 "use client";
 import type { ReactNode } from "react";
-import { BookOpen } from "lucide-react";
+import { BookOpen, type LucideIcon } from "lucide-react";
 import {
   Empty,
   EmptyContent,
@@ -18,18 +18,20 @@ export function EmptyState({
   showOriginal,
   sourceUrl,
   action,
+  icon: Icon = BookOpen,
 }: {
   title: string;
   description: string;
   showOriginal: boolean;
   sourceUrl: string;
   action?: ReactNode;
+  icon?: LucideIcon;
 }) {
   return (
     <Empty className="min-h-48 border">
       <EmptyHeader>
         <EmptyMedia variant="icon">
-          <BookOpen />
+          <Icon />
         </EmptyMedia>
         <EmptyTitle>{title}</EmptyTitle>
         <EmptyDescription>{description}</EmptyDescription>

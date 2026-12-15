@@ -1,8 +1,8 @@
 "use client";
+import { HtmlBasedBadge } from "@/components/navigation/parsed-html-notice";
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -66,7 +66,7 @@ export function UnitEditor({
           {creating
             ? "New file-submission unit"
             : "Unit settings / Übungseinheit"}
-          <Badge variant="outline">HTML-based</Badge>
+          <HtmlBasedBadge />
         </CardTitle>
         <CardDescription>
           {demo && "Demo changes stay in this browser tab. "}Dates use your

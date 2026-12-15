@@ -13,7 +13,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
-import { ParsedHtmlNotice } from "@/components/navigation/parsed-html-notice";
+import { HtmlBasedBadge, ParsedHtmlNotice } from "@/components/navigation/parsed-html-notice";
 import { dashboardUrl, loginUrl } from "@/lib/ilias/config";
 import type { Workspace } from "@/lib/ilias/types";
 import {
@@ -241,7 +241,7 @@ export function SettingsView({
                 <div className="flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-sm font-medium">{title}</p>
-                    {htmlBased && <Badge variant="outline">HTML-based</Badge>}
+                    {htmlBased && <HtmlBasedBadge />}
                   </div>
                   <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
                     {description}

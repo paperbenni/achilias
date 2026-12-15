@@ -1,8 +1,8 @@
 "use client";
+import { HtmlBasedBadge } from "@/components/navigation/parsed-html-notice";
 import { useState, useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -62,7 +62,7 @@ export function AssessmentEditor({
       <DialogContent className="max-h-[90svh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>
-            Assess {submission.name} <Badge variant="outline">HTML-based</Badge>
+            Assess {submission.name} <HtmlBasedBadge />
           </DialogTitle>
           <DialogDescription>
             {demo && "Demo only; changes stay in this browser tab. "}

@@ -115,3 +115,8 @@ export function ParsedHtmlNotice({
     </Alert>
   );
 }
+
+/** The small "HTML-based" marker used beside editor titles. */
+export function HtmlBasedBadge() {
+  return <Badge variant="outline">HTML-based</Badge>;
+}

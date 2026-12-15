@@ -2239,13 +2239,11 @@ export async function addOwnTeamMember(
       "ILIAS is not offering member addition here. Open the team page in ILIAS to check.",
       409,
     );
-  const fields = new URLSearchParams();
-  for (const [name, value] of form.fields) {
-    if (name === "user_login" || /^cmd(?:\[|$)/i.test(name)) continue;
-    fields.append(name, value);
-  }
-  fields.set("user_login", login);
-  if (form.command) fields.append(form.command[0], form.command[1]);
+  const fields = formToParams(form.fields, {
+    skipNames: ["user_login"],
+    set: [["user_login", login]],
+    command: form.command,
+  });
   await postForm(session, form, fields);
   const afterPage = await fetchTeamPageForChange(session, exerciseId, unitId);
   const after = parseOwnTeamPage(

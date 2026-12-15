@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import { LiveWriteNotice } from "@/components/navigation/live-write-notice";
 import { useState } from "react";
 import Link from "next/link";
@@ -192,9 +193,7 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
     } catch (caught) {
       setBulkOpen(false);
       toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "The bulk download could not be requested. Check ILIAS before retrying.",
+        errorMessage(caught, "The bulk download could not be requested. Check ILIAS before retrying."),
       );
     } finally {
       setBulkBusy(false);
@@ -225,9 +224,7 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
     } catch (caught) {
       setDeleteTarget(null);
       toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "The unit could not be deleted. Check ILIAS before retrying.",
+        errorMessage(caught, "The unit could not be deleted. Check ILIAS before retrying."),
       );
     } finally {
       setDeletingUnit(false);

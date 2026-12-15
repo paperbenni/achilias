@@ -1,4 +1,5 @@
 "use client";
+import { errorMessage } from "@/lib/error-message";
 import { usePageShortcuts } from "@/hooks/use-page-shortcuts";
 import { LiveWriteNotice } from "@/components/navigation/live-write-notice";
 import { Fragment, useRef, useState, useTransition } from "react";
@@ -57,13 +58,6 @@ import {
   ItemTitle,
 } from "@/components/ui/item";
 import {
-  Empty,
-  EmptyDescription,
-  EmptyHeader,
-  EmptyMedia,
-  EmptyTitle,
-} from "@/components/ui/empty";
-import {
   Select,
   SelectContent,
   SelectGroup,
@@ -93,6 +87,7 @@ import {
 } from "@/app/actions/forums";
 import type { ForumPost } from "@/lib/ilias/forum-types";
 import { RefreshButton } from "@/components/navigation/refresh-button";
+import { EmptyState } from "@/components/workspace/empty-state";
 import { ConfirmActionDialog } from "@/components/navigation/confirm-action-dialog";
 import { ForumTopicPreview } from "./forum-topic-preview";
 import { useBrowserStore } from "@/hooks/use-browser-store";
@@ -384,7 +379,7 @@ export function ForumView({ state }: { state: ForumState }) {
       );
     } catch (e) {
       toast.error(
-        e instanceof Error ? e.message : "Could not update read status.",
+        errorMessage(e, "Could not update read status."),
       );
     } finally {
       setMarking(false);
@@ -414,7 +409,7 @@ export function ForumView({ state }: { state: ForumState }) {
       }
     } catch (e) {
       toast.error(
-        e instanceof Error ? e.message : "Could not update read status.",
+        errorMessage(e, "Could not update read status."),
       );
     } finally {
       setMarkingPost(null);
@@ -483,9 +478,7 @@ export function ForumView({ state }: { state: ForumState }) {
     } catch (caught) {
       setModerationTarget(null);
       toast.error(
-        caught instanceof Error
-          ? caught.message
-          : "The moderation action could not finish. Check ILIAS before retrying.",
+        errorMessage(caught, "The moderation action could not finish. Check ILIAS before retrying."),
       );
     } finally {
       setModerationBusy(false);
@@ -523,7 +516,7 @@ export function ForumView({ state }: { state: ForumState }) {
       }
     } catch (e) {
       toast.error(
-        e instanceof Error ? e.message : "Could not update read status.",
+        errorMessage(e, "Could not update read status."),
       );
     } finally {
       setMarkingPost(null);
@@ -564,9 +557,7 @@ export function ForumView({ state }: { state: ForumState }) {
       }
     } catch (e) {
       toast.error(
-        e instanceof Error
-          ? e.message
-          : "Subscription could not be updated.",
+        errorMessage(e, "Subscription could not be updated."),
       );
     } finally {
       setTogglingSubscription(false);
@@ -669,7 +660,7 @@ export function ForumView({ state }: { state: ForumState }) {
         router.refresh();
       }
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not post.");
+      toast.error(errorMessage(e, "Could not post."));
     } finally {
       setPosting(false);
     }
@@ -698,19 +689,6 @@ export function ForumView({ state }: { state: ForumState }) {
       {subscribed ? "Unsubscribe" : "Subscribe"}
     </Button>
   ) : null;
-  function empty(title: string, description: string) {
-    return (
-      <Empty className="min-h-52 border">
-        <EmptyHeader>
-          <EmptyMedia variant="icon">
-            <MessageSquare />
-          </EmptyMedia>
-          <EmptyTitle>{title}</EmptyTitle>
-          <EmptyDescription>{description}</EmptyDescription>
-        </EmptyHeader>
-      </Empty>
-    );
-  }
   return (
     <div
       ref={forumRoot}
@@ -1008,18 +986,25 @@ export function ForumView({ state }: { state: ForumState }) {
               </CardContent>
             </Card>
           ) : (
-            empty(
-              query
-                ? "No matching discussions"
-                : tab === "unread"
-                  ? "No unread discussions reported"
-                  : "No discussions found",
-              query
-                ? "Try another topic or author, or clear the search."
-                : tab === "unread"
-                  ? "No discussions on this page have reported unread posts. Other pages may have more."
-                  : "The forum may be empty, restricted, or use a different layout. Check the original page if you expected a discussion here.",
-            )
+            <EmptyState
+              icon={MessageSquare}
+              showOriginal={false}
+              sourceUrl=""
+              title={
+                query
+                  ? "No matching discussions"
+                  : tab === "unread"
+                    ? "No unread discussions reported"
+                    : "No discussions found"
+              }
+              description={
+                query
+                  ? "Try another topic or author, or clear the search."
+                  : tab === "unread"
+                    ? "No discussions on this page have reported unread posts. Other pages may have more."
+                    : "The forum may be empty, restricted, or use a different layout. Check the original page if you expected a discussion here."
+              }
+            />
           )}
           <Pagination state={state} pages={forum.pages} />
           {forum.paginationDetected && !forum.pages.length && (
@@ -1089,12 +1074,18 @@ export function ForumView({ state }: { state: ForumState }) {
                 </p>
               )}
               {!posts.length &&
-                empty(
-                  query ? "No matching posts" : "No posts found",
-                  query
-                    ? "Try a different word or author."
-                    : "Check the original thread for available content and access requirements.",
-                )}
+                <EmptyState
+                  icon={MessageSquare}
+                  showOriginal={false}
+                  sourceUrl=""
+                  title={query ? "No matching posts" : "No posts found"}
+                  description={
+                    query
+                      ? "Try a different word or author."
+                      : "Check the original thread for available content and access requirements."
+                  }
+                />
+              }
               {posts.map((post, index) => {
                 const parent = thread.posts.find((p) => p.id === post.parentId);
                 const unread =

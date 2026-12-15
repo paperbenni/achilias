@@ -78,6 +78,13 @@ import {
   assessmentProblem,
   unitProblem,
 } from "@/lib/ilias/exercise-validation";
+
+const emptyStringIds: string[] = [];
+function decodeStringIds(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((id) => typeof id === "string")
+    : emptyStringIds;
+}
 import { AssessmentEditor } from "./assessment-editor";
 import { OwnSubmissionPanel } from "./own-submission-panel";
 import { FeedbackEditor } from "./feedback-editor";
@@ -109,7 +116,13 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
   const bulkBusy = isBusy("bulk");
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
   const deletingUnit = isBusy("delete-unit");
-  const [deletedDemoUnits, setDeletedDemoUnits] = useState<string[]>([]);
+  const { value: deletedDemoUnits, update: setDeletedDemoUnits } =
+    useBrowserStore(
+      `achilias:demo:deleted-units:${exerciseId}`,
+      "sessionStorage",
+      decodeStringIds,
+      emptyStringIds,
+    );
   const units = new Map(state.units.map((unit) => [unit.id, unit]));
   if (demo) for (const id of deletedDemoUnits) units.delete(id);
   if (demo)
@@ -210,7 +223,7 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
       refresh: demo ? "none" : "client",
       task: async () => {
         if (demo) {
-          setDeletedDemoUnits((current) => [...current, target.id]);
+          setDeletedDemoUnits((current) => [...new Set([...current, target.id])]);
           setDeleteTarget(null);
           toast.success("Unit removed from this demo");
           return;

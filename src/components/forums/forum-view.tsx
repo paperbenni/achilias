@@ -129,6 +129,20 @@ function writeDemoTopic(id: string, data: DemoTopicData) {
 }
 type DemoTopicListEntry = { id: string; title: string; bodyText: string };
 const emptyDemoTopicList: DemoTopicListEntry[] = [];
+const emptyForumPosts: ForumPost[] = [];
+function decodeForumPosts(value: unknown): ForumPost[] {
+  return Array.isArray(value)
+    ? value.filter(
+        (entry): entry is ForumPost =>
+          typeof entry === "object" &&
+          entry !== null &&
+          typeof (entry as { id?: unknown }).id === "string" &&
+          typeof (entry as { title?: unknown }).title === "string" &&
+          typeof (entry as { body?: unknown }).body === "string",
+      )
+    : emptyForumPosts;
+}
+
 function decodeDemoTopicList(value: unknown): DemoTopicListEntry[] {
   return Array.isArray(value)
     ? value.filter(
@@ -234,10 +248,22 @@ export function ForumView({ state }: { state: ForumState }) {
     postId: string;
   } | null>(null);
   const [censorComment, setCensorComment] = useState("");
-  const [censoredDemoPosts, setCensoredDemoPosts] = useState<string[]>([]);
+  const { value: censoredDemoPosts, update: setCensoredDemoPosts } =
+    useBrowserStore(
+      `achilias:demo:censored-posts:${threadId || "overview"}`,
+      "sessionStorage",
+      decodeIds,
+      emptyIds,
+    );
   const { runAction, isBusy, busyKeys } = useBusyAction();
   const moderationBusy = isBusy("moderation");
-  const [deletedDemoPosts, setDeletedDemoPosts] = useState<string[]>([]);
+  const { value: deletedDemoPosts, update: setDeletedDemoPosts } =
+    useBrowserStore(
+      `achilias:demo:deleted-posts:${threadId || "overview"}`,
+      "sessionStorage",
+      decodeIds,
+      emptyIds,
+    );
   const marking = isBusy("mark-thread");
   const togglingSubscription = isBusy("subscribe");
   const markingPost =
@@ -250,7 +276,12 @@ export function ForumView({ state }: { state: ForumState }) {
   const [composerMessage, setComposerMessage] = useState("");
   const [composerFiles, setComposerFiles] = useState<File[]>([]);
   const posting = isBusy("composer");
-  const [localPosts, setLocalPosts] = useState<ForumPost[]>([]);
+  const { value: localPosts, update: setLocalPosts } = useBrowserStore(
+    `achilias:demo:local-posts:${threadId || "overview"}`,
+    "sessionStorage",
+    decodeForumPosts,
+    emptyForumPosts,
+  );
   // Demo topics created in this tab live in session storage; the server
   // returns an empty shell thread for them (see getForumState).
   const { value: storedDemoTopic } = useBrowserStore(
@@ -422,9 +453,9 @@ export function ForumView({ state }: { state: ForumState }) {
       task: async () => {
       if (demo) {
         if (kind === "delete")
-          setDeletedDemoPosts((current) => [...current, postId]);
+          setDeletedDemoPosts((current) => [...new Set([...current, postId])]);
         if (kind === "censor")
-          setCensoredDemoPosts((current) => [...current, postId]);
+          setCensoredDemoPosts((current) => [...new Set([...current, postId])]);
         if (kind === "revoke")
           setCensoredDemoPosts((current) =>
             current.filter((id) => id !== postId),

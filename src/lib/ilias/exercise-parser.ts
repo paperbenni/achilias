@@ -913,3 +913,80 @@ export function parseOwnUploadForm(
   }
   return null;
 }
+function deleteCommandControl(
+  $: ReturnType<typeof load>,
+  form: ReturnType<ReturnType<typeof load>>,
+  want: string,
+): [string, string] | undefined {
+  let found: [string, string] | undefined;
+  form
+    .find("input[type='submit'], button[type='submit'], button:not([type])")
+    .each((_, node) => {
+      if (found) return;
+      const name = $(node).attr("name") || "";
+      const value =
+        $(node).attr("value") ?? clean($(node).text());
+      const lowered = name.toLowerCase();
+      if (
+        lowered === `cmd[${want}]` ||
+        lowered === want ||
+        (lowered === "cmd" && value.toLowerCase() === want)
+      )
+        found = [name, value];
+    });
+  return found;
+}
+
+/**
+ * Recognise one stage of ILIAS' two-step delivered-file deletion:
+ * the submission-screen table form (stage "confirm", multi-command
+ * cmd[confirmDeleteDelivered]) or the confirmation form (stage "delete",
+ * cmd[deleteDelivered]). The form must belong to this exercise/unit chain,
+ * carry the exact delivered id, and offer exactly the expected submit
+ * control. Successful fields are returned without routing or delivered
+ * entries — the caller re-adds the single intended id.
+ */
+export function parseOwnDeleteForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  deliveredId: string,
+  stage: "confirm" | "delete",
+): ParsedForm | null {
+  const $ = load(html);
+  const want =
+    stage === "confirm" ? "confirmdeletedelivered" : "deletedelivered";
+  const actionCommands =
+    stage === "confirm"
+      ? ["submissionscreen", "confirmdeletedelivered"]
+      : ["confirmdeletedelivered", "submissionscreen", ""];
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        OWN_SUBMISSION_CLASSES,
+        actionCommands,
+        exerciseId,
+        unitId,
+      )
+    )
+      continue;
+    const hasDelivered = form
+      .find("input[name='delivered[]']")
+      .toArray()
+      .some((node) => $(node).attr("value") === deliveredId);
+    if (!hasDelivered) continue;
+    const command = deleteCommandControl($, form, want);
+    if (!command) continue;
+    const fields = formFields($, form).filter(
+      ([name]) =>
+        name !== "delivered[]" && !/^cmd(?:\[|$)/i.test(name),
+    );
+    return { action, fields, command };
+  }
+  return null;
+}

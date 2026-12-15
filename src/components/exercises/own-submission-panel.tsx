@@ -1,6 +1,6 @@
 "use client";
 import { useRef, useState, useTransition } from "react";
-import { AlertTriangle, CheckCircle2, FileUp, Loader2, XCircle } from "lucide-react";
+import { AlertTriangle, CheckCircle2, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,14 @@ import {
 } from "@/components/ui/item";
 import { Input } from "@/components/ui/input";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { SubmissionDownload } from "./submission-download";
 import type {
@@ -60,6 +68,8 @@ export function OwnSubmissionPanel({
   const [outcomes, setOutcomes] = useState<OwnSubmissionOutcome[]>([]);
   const [error, setError] = useState("");
   const [pending, startTransition] = useTransition();
+  const [deleteTarget, setDeleteTarget] = useState<OwnSubmissionFile | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Reset local upload state when the server panel prop is refreshed.
   const [prevPanel, setPrevPanel] = useState(panel);
@@ -174,6 +184,60 @@ export function OwnSubmissionPanel({
     else if (results.length)
       toast.error("Some files were not submitted. See details below.");
   }
+  async function confirmDelete() {
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    setDeleting(true);
+    try {
+      if (demo) {
+        setFiles((current) => current.filter((file) => file.id !== target.id));
+        setMaxFiles((current) =>
+          current === undefined ? current : current + 1,
+        );
+        setDeleteTarget(null);
+        toast.success("Removed from this demo submission");
+        return;
+      }
+      const response = await fetch(
+        `/api/exercises/${exerciseId}/units/${unitId}/own-submissions`,
+        {
+          method: "DELETE",
+          headers: {
+            "content-type": "application/json",
+            "x-achilias-connection": connection,
+          },
+          body: JSON.stringify({ delivered: target.id }),
+          cache: "no-store",
+        },
+      );
+      const data = (await response.json().catch(() => null)) as {
+        error?: string;
+        deleted?: boolean;
+        panel?: OwnSubmission;
+      } | null;
+      if (!response.ok || !data?.deleted)
+        throw new Error(data?.error || "ILIAS did not delete this file.");
+      if (data.panel) {
+        setFiles(data.panel.files);
+        setMaxFiles(data.panel.maxFiles);
+      } else {
+        setFiles((current) =>
+          current.filter((file) => file.id !== target.id),
+        );
+      }
+      setDeleteTarget(null);
+      toast.success("File deleted in ILIAS");
+    } catch (caught) {
+      setDeleteTarget(null);
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "The file could not be deleted. Check ILIAS before retrying.",
+      );
+    } finally {
+      setDeleting(false);
+    }
+  }
   function onUpload() {
     if (!selected.length || pending) return;
     setError("");
@@ -239,6 +303,16 @@ export function OwnSubmissionPanel({
                 </ItemContent>
                 {file.id && (
                   <ItemActions>
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={`Delete ${file.title}`}
+                      title="Delete this submitted file"
+                      disabled={!writeAllowed || deleting}
+                      onClick={() => setDeleteTarget(file)}
+                    >
+                      <Trash2 />
+                    </Button>
                     <SubmissionDownload
                       href={
                         demo
@@ -342,6 +416,45 @@ export function OwnSubmissionPanel({
             ))}
           </ul>
         )}
+        <Dialog
+          open={deleteTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && !deleting) setDeleteTarget(null);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>Delete this submitted file?</DialogTitle>
+              <DialogDescription>
+                {deleteTarget?.title}
+                {demo
+                  ? " This removes it from this demo submission only; nothing is sent to ILIAS."
+                  : " This removes the file from your submission in ILIAS. You can upload it again afterwards if the submission window is still open."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setDeleteTarget(null)}
+                disabled={deleting}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant="destructive"
+                onClick={confirmDelete}
+                disabled={deleting}
+              >
+                {deleting ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : (
+                  <Trash2 data-icon="inline-start" />
+                )}
+                Delete file
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </CardContent>
       <CardFooter>
         <OriginalLink href={panel.sourceUrl}>

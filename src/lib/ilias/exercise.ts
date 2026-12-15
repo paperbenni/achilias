@@ -24,6 +24,7 @@ import {
   parseExerciseUnits,
   parseOwnPresentation,
   parseOwnSubmissionScreen,
+  parseOwnDeleteForm,
   parseOwnUploadForm,
 
   parseGrading,
@@ -605,6 +606,7 @@ type OwnDiscovery = {
   panel: import("./exercise-types").OwnSubmission;
   submissionUrl?: string;
   uploadFormUrl?: string;
+  screen?: { html: string; url: string };
 };
 async function discoverOwnSubmissionInternal(
   session: Session,
@@ -696,6 +698,7 @@ async function discoverOwnSubmissionInternal(
       },
       submissionUrl: screen.url,
       uploadFormUrl: parsed.uploadFormUrl,
+      screen: { html: screen.html, url: screen.url },
     };
   }
   if (parsedPresentation.submittedTitles !== null)
@@ -1021,4 +1024,91 @@ async function fetchOwnUploadForm(
       409,
     );
   return parsed;
+}
+function deleteFields(form: ParsedForm, deliveredId: string) {
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    if (name === "delivered[]" || /^cmd(?:\[|$)/i.test(name)) continue;
+    fields.append(name, value);
+  }
+  fields.append("delivered[]", deliveredId);
+  if (form.command) fields.append(form.command[0], form.command[1]);
+  return fields;
+}
+
+/**
+ * Delete one handed-in file through ILIAS' two-step confirmation:
+ * (1) POST the submission-screen table form with cmd[confirmDeleteDelivered]
+ * for exactly this file, (2) POST the confirmation form with
+ * cmd[deleteDelivered]. Both forms are rediscovered fresh and strictly
+ * recognised; the result is verified by re-reading the submission screen.
+ * Nothing is retried — an ambiguous outcome is reported as unverified.
+ */
+export async function deleteOwnSubmission(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  deliveredId: string,
+) {
+  validIds(exerciseId, unitId, deliveredId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const discovery = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  if (!discovery.panel.recognized || !discovery.screen)
+    throw new IliasError(
+      "ILIAS has not offered a submission panel for this exercise unit.",
+      403,
+    );
+  const file = discovery.panel.files.find((row) => row.id === deliveredId);
+  if (!file)
+    throw new IliasError(
+      "ILIAS has not offered this submitted file to your account.",
+      403,
+    );
+  const confirmForm = parseOwnDeleteForm(
+    discovery.screen.html,
+    discovery.screen.url,
+    exerciseId,
+    unitId,
+    deliveredId,
+    "confirm",
+  );
+  if (!confirmForm)
+    throw new IliasError(
+      "ILIAS is not offering file deletion here (the submission window may have closed). Open your submission in ILIAS to check.",
+      409,
+    );
+  const confirmation = await postForm(
+    session,
+    confirmForm,
+    deleteFields(confirmForm, deliveredId),
+  );
+  const deleteForm = parseOwnDeleteForm(
+    confirmation.html,
+    confirmation.url,
+    exerciseId,
+    unitId,
+    deliveredId,
+    "delete",
+  );
+  if (!deleteForm)
+    throw new IliasError(
+      "ILIAS did not offer the final deletion confirmation, so nothing was deleted. Check ILIAS before retrying.",
+      409,
+    );
+  await postForm(session, deleteForm, deleteFields(deleteForm, deliveredId));
+  const after = await discoverOwnSubmissionInternal(
+    session,
+    exerciseId,
+    unitId,
+  );
+  if (!after.panel.recognized || after.panel.files.some((row) => row.id === deliveredId))
+    throw new IliasError(
+      "ILIAS has not confirmed that this file was deleted. Check your submission in ILIAS before retrying.",
+      409,
+    );
+  return { deleted: true as const, panel: stripOwnDownloads(after.panel) };
 }

@@ -472,3 +472,141 @@ test("demo exercise state carries a learner panel fixture with upload affordance
   expect(state.ownSubmission?.canUpload).toBe(true);
   expect(state.ownSubmission?.files).toHaveLength(2);
 });
+async function deleteUpstream(
+  opts: { confirmMissing?: boolean; stillThere?: boolean } = {},
+) {
+  const root = await fixture("root");
+  const presentation = await fixture("presentation");
+  const screen = await fixture("submission");
+  const screenDeleted = await fixture("submission-deleted");
+  const confirm = await fixture("delete-confirm");
+  const upload = await fixture("upload");
+  const state = {
+    posts: [] as { label: string; body: URLSearchParams }[],
+    deleted: false,
+    gets: 0,
+  };
+  upstreamTransport.fetch = mock(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("goto.php"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: rootUrl },
+        });
+      const cmd = target.searchParams.get("cmd") || "";
+      const cmdClass = target.searchParams.get("cmdClass") || "";
+      if (init?.method === "POST") {
+        const body = new URLSearchParams(
+          typeof init.body === "string" ? init.body : "",
+        );
+        if (body.has("cmd[confirmDeleteDelivered]")) {
+          state.posts.push({ label: "confirm", body });
+          return new Response(opts.confirmMissing ? screen : confirm, {
+            headers: { "content-type": "text/html" },
+          });
+        }
+        if (body.has("cmd[deleteDelivered]")) {
+          state.posts.push({ label: "delete", body });
+          state.deleted = true;
+          return new Response(null, {
+            status: 302,
+            headers: { location: screenUrl },
+          });
+        }
+        throw new Error(`Unexpected POST ${target.href}`);
+      }
+      state.gets++;
+      if (cmdClass === "ilAssignmentPresentationGUI")
+        return new Response(presentation, {
+          headers: { "content-type": "text/html" },
+        });
+      if (cmd === "submissionScreen")
+        return new Response(
+          state.deleted && !opts.stillThere ? screenDeleted : screen,
+          { headers: { "content-type": "text/html" } },
+        );
+      if (cmd === "uploadForm")
+        return new Response(upload, {
+          headers: { "content-type": "text/html" },
+        });
+      return new Response(root, { headers: { "content-type": "text/html" } });
+    },
+  ) as unknown as typeof fetch;
+  return state;
+}
+
+test("delete posts confirm then delete for exactly the chosen file and verifies by re-reading", async () => {
+  const server = await deleteUpstream();
+  const { deleteOwnSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await deleteOwnSubmission(session(), "401", "501", "801");
+  expect(result.deleted).toBe(true);
+  expect(server.posts.map((post) => post.label)).toEqual(["confirm", "delete"]);
+  for (const post of server.posts) {
+    expect(post.body.getAll("delivered[]")).toEqual(["801"]);
+  }
+  expect(result.panel.files.map((file) => file.title)).toEqual([
+    "proof-notes.txt",
+  ]);
+  expect(result.panel.files.every((file) => !file.downloadUrl)).toBe(true);
+});
+
+test("delete is rejected by the read-only gate before any upstream request", async () => {
+  const server = await deleteUpstream();
+  const { deleteOwnSubmission } = await import("../src/lib/ilias/exercise");
+  await expect(
+    deleteOwnSubmission(session(true), "401", "501", "801"),
+  ).rejects.toThrow(/read-only/i);
+  expect(server.posts).toEqual([]);
+  expect(server.gets).toBe(0);
+});
+
+test("missing final confirmation stops after the harmless confirm step, without retrying", async () => {
+  const server = await deleteUpstream({ confirmMissing: true });
+  const { deleteOwnSubmission } = await import("../src/lib/ilias/exercise");
+  await expect(
+    deleteOwnSubmission(session(), "401", "501", "801"),
+  ).rejects.toThrow(/final deletion confirmation/);
+  expect(server.posts.map((post) => post.label)).toEqual(["confirm"]);
+});
+
+test("a file still listed after delete is reported as unconfirmed, posted exactly once", async () => {
+  const server = await deleteUpstream({ stillThere: true });
+  const { deleteOwnSubmission } = await import("../src/lib/ilias/exercise");
+  await expect(
+    deleteOwnSubmission(session(), "401", "501", "801"),
+  ).rejects.toThrow(/not confirmed/);
+  expect(server.posts.map((post) => post.label)).toEqual(["confirm", "delete"]);
+});
+
+test("deleting a file ILIAS did not offer makes no POST", async () => {
+  const server = await deleteUpstream();
+  const { deleteOwnSubmission } = await import("../src/lib/ilias/exercise");
+  await expect(
+    deleteOwnSubmission(session(), "401", "501", "999"),
+  ).rejects.toThrow(/not offered this submitted file/);
+  expect(server.posts).toEqual([]);
+});
+
+test("delete form recognition rejects another exercise's form", async () => {
+  const { parseOwnDeleteForm } = await import(
+    "../src/lib/ilias/exercise-parser"
+  );
+  const html = (await fixture("submission")).replace(
+    "ref_id=401&amp;cmdClass=ilExSubmissionFileGUI&amp;cmdNode=7:21:33&amp;cmd=submissionScreen",
+    "ref_id=999&amp;cmdClass=ilExSubmissionFileGUI&amp;cmdNode=7:21:33&amp;cmd=submissionScreen",
+  );
+  expect(
+    parseOwnDeleteForm(html, screenUrl, "401", "501", "801", "confirm"),
+  ).toBeNull();
+  const parsed = parseOwnDeleteForm(
+    await fixture("submission"),
+    screenUrl,
+    "401",
+    "501",
+    "801",
+    "confirm",
+  );
+  expect(parsed?.command).toEqual(["cmd[confirmDeleteDelivered]", "Delete"]);
+  expect(parsed?.fields.some(([name]) => name === "delivered[]")).toBe(false);
+});

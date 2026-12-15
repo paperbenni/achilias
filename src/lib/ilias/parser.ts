@@ -308,6 +308,68 @@ export function parsePage(html: string, sourceUrl: string): IliasPage {
       ...(crumbUrl ? { sourceUrl: crumbUrl } : {}),
     });
   }
+  // ILIAS view controls render one link per listing page. Only links back to
+  // this very controller (same ref/cmd, read-only page parameter) count, so
+  // unrecognised markup keeps the generic pagination notice instead.
+  const paginationDetected =
+    $('.il-viewcontrol-pagination, .ilTableNav, .il-pagination, [class*="pagination"]').length > 0;
+  const pageParam = source.searchParams.get("page");
+  const currentPage =
+    pageParam && /^\d{1,4}$/.test(pageParam) ? Number(pageParam) : undefined;
+  const expectedRef =
+    source.searchParams.get("ref_id") ||
+    source.searchParams.get("target")?.match(/^[a-z]+_(\d+)/i)?.[1] ||
+    source.pathname.match(/\/go(?:to(?:\.php)?)?\/[a-z]+\/(\d+)/i)?.[1] ||
+    undefined;
+  const sourceCmd = (source.searchParams.get("cmd") || "").toLowerCase();
+  const offeredPages = new Set<number>();
+  $(".il-viewcontrol-pagination, .ilTableNav")
+    .filter((_, el) => !hiddenSubtree($, el))
+    .find("a[href], button[data-action]")
+    .each((_, el) => {
+      if (hiddenSubtree($, el)) return;
+      const href = resolve(
+        $(el).attr("href") || $(el).attr("data-action") || "",
+      );
+      if (!href) return;
+      let url: URL;
+      try {
+        url = new URL(href);
+      } catch {
+        return;
+      }
+      if (!/\/ilias\.php$/i.test(url.pathname)) return;
+      if (
+        [
+          "action",
+          "file",
+          "mark_read",
+          "draft_id",
+          "pos_pk",
+          "thr_pk",
+          "backurl",
+          "anchor",
+          "token",
+          "rtoken",
+          "target",
+        ].some((key) => url.searchParams.has(key))
+      )
+        return;
+      if (expectedRef && url.searchParams.get("ref_id") !== expectedRef)
+        return;
+      const linkCmd = (url.searchParams.get("cmd") || "").toLowerCase();
+      if (linkCmd && linkCmd !== sourceCmd) return;
+      for (const key of ["baseClass", "cmdClass"] as const) {
+        const linkValue = url.searchParams.get(key)?.toLowerCase();
+        const sourceValue = source.searchParams.get(key)?.toLowerCase();
+        if (linkValue && sourceValue && linkValue !== sourceValue) return;
+      }
+      const value = url.searchParams.get("page");
+      if (value && /^\d{1,4}$/.test(value)) offeredPages.add(Number(value));
+    });
+  const pages = offeredPages.size
+    ? [...offeredPages].sort((a, b) => a - b)
+    : undefined;
   return {
     iliasVersion: readIliasVersion($),
     title:
@@ -323,10 +385,10 @@ export function parsePage(html: string, sourceUrl: string): IliasPage {
     sourceUrl,
     authenticated,
     userName,
-    hasMore:
-      $(
-        '.il-viewcontrol-pagination, .ilTableNav, .il-pagination, [class*="pagination"]',
-      ).length > 0,
+    hasMore: pages
+      ? pages.some((offered) => offered > (currentPage ?? 0))
+      : paginationDetected,
+    ...(pages ? { pages, page: currentPage ?? 0 } : {}),
     ...(joinUrl ? { joinUrl } : {}),
     ...(leaveUrl ? { leaveUrl } : {}),
   };

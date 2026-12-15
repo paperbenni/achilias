@@ -1,4 +1,4 @@
-import { membershipsUrl, objectUrl } from "./config";
+import { membershipsUrl, objectUrl, upstreamUrl } from "./config";
 import { fetchPage } from "./client";
 import { loadWorkspacePage } from "./page-cache";
 import { demoPage } from "./demo";
@@ -27,13 +27,61 @@ export function pageMatchesObject(page: IliasPage, type: string, id: string) {
   }
 }
 
+const blockedPageParams = [
+  "action",
+  "file",
+  "mark_read",
+  "draft_id",
+  "pos_pk",
+  "thr_pk",
+  "backurl",
+  "anchor",
+  "token",
+  "rtoken",
+  "viewmode",
+  "target",
+] as const;
+
+/**
+ * Rebuild a later listing page from the first page's own final controller
+ * URL. The page must be one ILIAS offered in that page's pagination links,
+ * the object must match, and mutating/catalog parameters are dropped, so
+ * no caller-supplied address is ever fetched. Anything else yields
+ * undefined and the caller keeps showing the first page.
+ */
+export function containerPageUrl(
+  firstPage: IliasPage,
+  instance: string,
+  type: string,
+  id: string,
+  page: number,
+) {
+  if (!Number.isInteger(page) || page < 1 || page > 9999) return undefined;
+  if (!firstPage.pages?.includes(page)) return undefined;
+  if (!pageMatchesObject(firstPage, type, id)) return undefined;
+  try {
+    const url = upstreamUrl(instance, firstPage.sourceUrl);
+    if (!/\/ilias\.php$/i.test(url.pathname)) return undefined;
+    if (url.searchParams.get("ref_id") !== id) return undefined;
+    for (const key of blockedPageParams) url.searchParams.delete(key);
+    url.hash = "";
+    url.searchParams.set("page", String(page));
+    return upstreamUrl(instance, url.href).href;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function getWorkspace(
   demo = false,
   type?: string,
   id?: string,
+  page = 0,
 ): Promise<Workspace> {
+  const requestedPage =
+    Number.isInteger(page) && page >= 0 && page <= 9999 ? page : 0;
   const { workspace, session } = await getWorkspaceContext(demo);
-  if (demo) return { ...workspace, page: demoPage(type, id) };
+  if (demo) return { ...workspace, page: demoPage(type, id, requestedPage) };
   // Home and My courses must include all memberships, even when the user has
   // no dashboard favorites. Object pages still load their own listing.
   workspace.page.sourceUrl = type && id
@@ -42,11 +90,31 @@ export async function getWorkspace(
   if (session?.status !== "connected") return workspace;
   const sourceUrl = workspace.page.sourceUrl;
   try {
-    const { page, fetchedAt } = await loadWorkspacePage(
+    const first = await loadWorkspacePage(
       session.id,
       sourceUrl,
       () => fetchPage(session, sourceUrl),
     );
+    let page = first.page;
+    let fetchedAt = first.fetchedAt;
+    let effectivePage = 0;
+    if (type && id && requestedPage > 0) {
+      const targetUrl = containerPageUrl(
+        page,
+        session.instance,
+        type,
+        id,
+        requestedPage,
+      );
+      if (targetUrl) {
+        const target = await loadWorkspacePage(session.id, targetUrl, () =>
+          fetchPage(session, targetUrl),
+        );
+        page = target.page;
+        fetchedAt = target.fetchedAt;
+        effectivePage = requestedPage;
+      }
+    }
     if (type && id && !pageMatchesObject(page, type, id)) {
       return {
         ...workspace,
@@ -68,10 +136,11 @@ export async function getWorkspace(
     }
     const membership =
       type && id ? await membershipStatus(session, type, id, page) : undefined;
+    const listed = type && id ? { ...page, page: effectivePage } : page;
     return {
       ...workspace,
       userName: page.userName || workspace.userName,
-      page: membership ? { ...page, membership } : page,
+      page: membership ? { ...listed, membership } : listed,
       fetchedAt: new Date(fetchedAt).toISOString(),
     };
   } catch (error) {

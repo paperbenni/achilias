@@ -43,6 +43,10 @@ export type IliasPage = {
   authenticated: boolean;
   userName: string;
   hasMore: boolean;
+  /** 0-based page numbers ILIAS offered in this listing's pagination links, when recognised. */
+  pages?: number[];
+  /** 0-based current listing page, when pagination is known. */
+  page?: number;
   /** ILIAS' join action when the page offers one; it means the user is not assigned. */
   joinUrl?: string;
   /** ILIAS' leave action when the page offers one; it means the user is a member. */

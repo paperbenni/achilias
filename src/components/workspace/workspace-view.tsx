@@ -214,6 +214,14 @@ export function WorkspaceView({
     (item) => !isSupportedItemType(item.type),
   );
   const source = data.page.sourceUrl;
+  const listingPage = data.page.page ?? 0;
+  const offeredListingPages = data.page.pages;
+  const visibleListingPages =
+    view === "browse" && objectType && objectId && offeredListingPages?.length
+      ? [...new Set([listingPage, ...offeredListingPages])].sort(
+          (a, b) => a - b,
+        )
+      : undefined;
   const itemListProps: ItemListProps = {
     layout,
     saved: local.saved,
@@ -602,22 +610,59 @@ export function WorkspaceView({
                         </AlertDescription>
                       </Alert>
                     )}
-                  {data.page.hasMore && (
-                    <Alert>
-                      <CircleHelp />
-                      <AlertTitle>
-                        There may be more on the original page
-                      </AlertTitle>
-                      <AlertDescription>
-                        This ILIAS listing has pagination. Achilias currently
-                        shows the first page.
-                        <div className="mt-2">
-                          <OriginalLink href={source}>
-                            View all in ILIAS
-                          </OriginalLink>
-                        </div>
-                      </AlertDescription>
-                    </Alert>
+                  {visibleListingPages && visibleListingPages.length > 1 ? (
+                    <nav
+                      aria-label="Listing pages"
+                      className="flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <span className="text-xs text-muted-foreground">
+                        Page {listingPage + 1}
+                      </span>
+                      <div className="flex flex-wrap gap-1">
+                        {visibleListingPages.map((offered) => (
+                          <Button
+                            key={offered}
+                            size="sm"
+                            variant={
+                              offered === listingPage ? "secondary" : "ghost"
+                            }
+                            asChild
+                          >
+                            <Link
+                              prefetch={demo}
+                              href={demoHref(
+                                `/browse/${objectType}/${objectId}?page=${offered}`,
+                                demo,
+                              )}
+                              aria-current={
+                                offered === listingPage ? "page" : undefined
+                              }
+                              aria-label={`Page ${offered + 1}`}
+                            >
+                              {offered + 1}
+                            </Link>
+                          </Button>
+                        ))}
+                      </div>
+                    </nav>
+                  ) : (
+                    data.page.hasMore && (
+                      <Alert>
+                        <CircleHelp />
+                        <AlertTitle>
+                          There may be more on the original page
+                        </AlertTitle>
+                        <AlertDescription>
+                          This ILIAS listing has pagination. Achilias currently
+                          shows the first page.
+                          <div className="mt-2">
+                            <OriginalLink href={source}>
+                              View all in ILIAS
+                            </OriginalLink>
+                          </div>
+                        </AlertDescription>
+                      </Alert>
+                    )
                   )}
                   {view === "home" && (
                     <Card>

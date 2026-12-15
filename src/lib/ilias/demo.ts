@@ -1,5 +1,6 @@
 import type { Breadcrumb, IliasPage, Item } from "./types";
 const base = "https://ilias.uni-freiburg.de/";
+const demoPageSize = 6;
 const item = (
   id: string,
   type: string,
@@ -77,7 +78,11 @@ const demoGroups = [
 export function demoSearchItems() {
   const items = [...demoCourses];
   for (const course of demoCourses) {
-    for (const material of demoPage("crs", course.id).items)
+    const firstPage = demoPage("crs", course.id);
+    const materials = firstPage.pages
+      ? firstPage.pages.flatMap((page) => demoPage("crs", course.id, page).items)
+      : firstPage.items;
+    for (const material of materials)
       items.push({
         ...material,
         id: `${course.id}${material.id}`,
@@ -115,12 +120,12 @@ function demoBreadcrumbs(type?: string, id?: string): Breadcrumb[] {
     ];
   return [];
 }
-export function demoPage(type?: string, id?: string): IliasPage {
+export function demoPage(type?: string, id?: string, page = 0): IliasPage {
   const course = demoCourses.find((c) => c.id === id);
   const group =
     type === "grp" ? demoGroups.find((g) => g.id === id) : undefined;
   const isFolder = type === "fold";
-  return {
+  const listed: IliasPage = {
     title:
       group?.title ||
       (isFolder ? "Lecture materials" : course?.title || "Your learning space"),
@@ -243,7 +248,57 @@ export function demoPage(type?: string, id?: string): IliasPage {
                 "",
                 course.title,
               ),
+              item(
+                "409",
+                "file",
+                "03 — Recursion.pdf",
+                "Lecture slides · Example PDF",
+                "PDF · 1 page",
+                course.title,
+              ),
+              item(
+                "410",
+                "exc",
+                "Exercise 2: Sorting networks",
+                "Übungseinheiten, Abgaben und Bewertungen.",
+                "Übungseinheiten · Tutor workspace",
+                course.title,
+              ),
+              item(
+                "411",
+                "lm",
+                "Analysing algorithms",
+                "The later chapters of the lecture script.",
+                "",
+                course.title,
+              ),
+              item(
+                "412",
+                "wiki",
+                "Complexity glossary",
+                "Definitions collected by the seminar group.",
+                "",
+                course.title,
+              ),
             ]
           : demoCourses,
+  };
+  const requestedPage =
+    Number.isInteger(page) && page >= 0 && page <= 9999 ? page : 0;
+  const pageCount = Math.max(1, Math.ceil(listed.items.length / demoPageSize));
+  const currentPage = Math.min(requestedPage, pageCount - 1);
+  return {
+    ...listed,
+    hasMore: currentPage < pageCount - 1,
+    ...(pageCount > 1
+      ? {
+          pages: Array.from({ length: pageCount }, (_, index) => index),
+          page: currentPage,
+        }
+      : {}),
+    items: listed.items.slice(
+      currentPage * demoPageSize,
+      (currentPage + 1) * demoPageSize,
+    ),
   };
 }

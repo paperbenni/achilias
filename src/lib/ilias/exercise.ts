@@ -7,7 +7,11 @@ import { sanitizeIliasHtml } from "./html";
 import { fetchAuthenticatedHtml, fetchUpstream, IliasError } from "./client";
 import { objectUrl, upstreamUrl } from "./config";
 import { allValidObjectIds, validObjectId } from "./identifiers";
-import { emptyPage, getWorkspaceContext } from "./workspace-context";
+import {
+  getWorkspaceContext,
+  loaderError,
+  loaderPage,
+} from "./workspace-context";
 import type { Session } from "./session";
 import type {
   AssessmentInput,
@@ -180,13 +184,11 @@ export async function getExerciseState(
   creating = false,
 ): Promise<ExerciseState> {
   const { workspace, session } = await getWorkspaceContext(demo);
-  workspace.page = {
-    ...emptyPage(
-      objectUrl(workspace.instance, "exc", exerciseId),
-      "Übungen / Exercises",
-    ),
-    authenticated: workspace.mode === "live",
-  };
+  loaderPage(
+    workspace,
+    objectUrl(workspace.instance, "exc", exerciseId),
+    "Übungen / Exercises",
+  );
   const state: ExerciseState = {
     workspace,
     writeAllowed:
@@ -282,8 +284,7 @@ export async function getExerciseState(
       sourceUrl,
     };
   } catch (error) {
-    workspace.error =
-      error instanceof Error ? error.message : "Could not load this exercise.";
+    loaderError(workspace, error, "Could not load this exercise.");
     return state;
   }
 }
@@ -1861,6 +1862,11 @@ export async function getPeerReviewState(
   demo = false,
 ): Promise<import("./exercise-types").PeerReviewState> {
   const { workspace, session } = await getWorkspaceContext(demo);
+  loaderPage(
+    workspace,
+    objectUrl(workspace.instance, "exc", exerciseId),
+    "Peer review",
+  );
   const base: import("./exercise-types").PeerReviewState = {
     workspace,
     exerciseId,
@@ -1875,13 +1881,6 @@ export async function getPeerReviewState(
   }
   if (session?.status !== "connected") return base;
   try {
-    workspace.page = {
-      ...emptyPage(
-        objectUrl(workspace.instance, "exc", exerciseId),
-        "Peer review",
-      ),
-      authenticated: true,
-    };
     const giving = await getPeerReviewGiving(session, exerciseId, unitId);
     const withPeers = { ...base, peers: giving.peers, sourceUrl: giving.sourceUrl };
     if (!peerId) return withPeers;

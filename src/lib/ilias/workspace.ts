@@ -4,7 +4,11 @@ import { loadWorkspacePage } from "./page-cache";
 import { demoPage } from "./demo";
 import { typeNames } from "./items";
 import { membershipStatus } from "./memberships";
-import { getWorkspaceContext } from "./workspace-context";
+import {
+  getWorkspaceContext,
+  loaderError,
+  markUnavailable,
+} from "./workspace-context";
 import type { IliasPage, Workspace } from "./types";
 
 /**
@@ -116,23 +120,13 @@ export async function getWorkspace(
       }
     }
     if (type && id && !pageMatchesObject(page, type, id)) {
-      return {
-        ...workspace,
-        page: {
-          ...workspace.page,
-          title: `${typeNames[type] || "Learning space"} unavailable`,
-          description: "",
-          items: [],
-          tools: [],
-          text: [],
-          notices: [],
-          sourceUrl,
-          authenticated: true,
-        },
-        unavailable: true,
-        error:
-          "ILIAS did not open this object. You may not have access, or it may have been removed. Open it in ILIAS to check your access.",
-      };
+      markUnavailable(
+        workspace,
+        sourceUrl,
+        `${typeNames[type] || "Learning space"} unavailable`,
+        "ILIAS did not open this object. You may not have access, or it may have been removed. Open it in ILIAS to check your access.",
+      );
+      return workspace;
     }
     const membership =
       type && id ? await membershipStatus(session, type, id, page) : undefined;
@@ -144,11 +138,9 @@ export async function getWorkspace(
       fetchedAt: new Date(fetchedAt).toISOString(),
     };
   } catch (error) {
-    return {
-      ...workspace,
-      page: { ...workspace.page, title: "Let’s get you back to learning" },
-      error: error instanceof Error ? error.message : "Could not load ILIAS.",
-    };
+    loaderError(workspace, error, "Could not load ILIAS.");
+    workspace.page = { ...workspace.page, title: "Let’s get you back to learning" };
+    return workspace;
   }
 }
 

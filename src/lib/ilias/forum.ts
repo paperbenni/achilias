@@ -10,7 +10,11 @@ import type {
   ForumOverview,
   ForumState,
 } from "./forum-types";
-import { emptyPage, getWorkspaceContext } from "./workspace-context";
+import {
+  getWorkspaceContext,
+  loaderError,
+  loaderPage,
+} from "./workspace-context";
 import { dedupePending } from "./dedupe";
 import { allValidObjectIds, validObjectId } from "./identifiers";
 function validForumPage(page: number) {
@@ -275,13 +279,11 @@ export async function getForumState(
   order: ForumOrder = "conversation",
 ): Promise<ForumState> {
   const { workspace, session } = await getWorkspaceContext(demo);
-  workspace.page = {
-    ...emptyPage(
-      objectUrl(workspace.instance, "frm", forumId),
-      "Discussion forum",
-    ),
-    authenticated: workspace.mode === "live",
-  };
+  loaderPage(
+    workspace,
+    objectUrl(workspace.instance, "frm", forumId),
+    "Discussion forum",
+  );
   if (threadId) {
     const fallback = new URL(workspace.page.sourceUrl);
     fallback.searchParams.set("target", `frm_${forumId}_${threadId}`);
@@ -332,8 +334,7 @@ export async function getForumState(
     workspace.fetchedAt = new Date().toISOString();
     return { ...base, forum: result.forum, thread: result.thread };
   } catch (e) {
-    workspace.error =
-      e instanceof Error ? e.message : "Could not load this discussion.";
+    loaderError(workspace, e, "Could not load this discussion.");
     return { ...base, forum: null, thread: null };
   }
 }

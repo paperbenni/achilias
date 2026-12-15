@@ -1,6 +1,11 @@
 import { fetchAuthenticatedHtml, IliasError } from "./client";
 import { objectUrl } from "./config";
-import { emptyPage, getWorkspaceContext } from "./workspace-context";
+import {
+  getWorkspaceContext,
+  loaderError,
+  loaderPage,
+  markUnavailable,
+} from "./workspace-context";
 import { pageMatchesObject } from "./workspace";
 import { parseObjectChildPage, parseObjectPage } from "./object-parser";
 import { demoObjectChild, demoObjectPage } from "./object-demo";
@@ -37,10 +42,11 @@ export async function getObjectState(
   const normalized = type.toLowerCase();
   assertObject(normalized, id);
   const { workspace, session } = await getWorkspaceContext(demo);
-  workspace.page = {
-    ...emptyPage(objectUrl(workspace.instance, normalized, id), "ILIAS object"),
-    authenticated: workspace.mode === "live",
-  };
+  loaderPage(
+    workspace,
+    objectUrl(workspace.instance, normalized, id),
+    "ILIAS object",
+  );
   const base: ObjectState = {
     workspace,
     object: null,
@@ -74,15 +80,12 @@ export async function getObjectState(
       objectUrl(session.instance, normalized, id),
     );
     if (!pageMatchesObject(landing.page, normalized, id)) {
-      workspace.unavailable = true;
-      workspace.error =
-        "ILIAS did not open this object. You may not have access, or it may have been removed. Open it in ILIAS to check your access.";
-      workspace.page = {
-        ...workspace.page,
-        title: "Object unavailable",
-        sourceUrl: objectUrl(workspace.instance, normalized, id),
-        authenticated: true,
-      };
+      markUnavailable(
+        workspace,
+        objectUrl(workspace.instance, normalized, id),
+        "Object unavailable",
+        "ILIAS did not open this object. You may not have access, or it may have been removed. Open it in ILIAS to check your access.",
+      );
       return base;
     }
     const object = parseObjectPage(landing.html, landing.url, normalized, id);
@@ -115,8 +118,7 @@ export async function getObjectState(
     workspace.fetchedAt = new Date().toISOString();
     return { ...base, object };
   } catch (e) {
-    workspace.error =
-      e instanceof Error ? e.message : "Could not load this object.";
+    loaderError(workspace, e, "Could not load this object.");
     return base;
   }
 }

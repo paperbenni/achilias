@@ -54,3 +54,39 @@ export async function requireWorkspaceConnection(expectedConnection: string) {
     );
   return session;
 }
+
+/** Preset the loader's placeholder page (title/source/authenticated) the
+ * way every feature loader does before demo/disconnected short-circuits. */
+export function loaderPage(workspace: Workspace, sourceUrl: string, title: string) {
+  workspace.page = {
+    ...emptyPage(sourceUrl, title),
+    authenticated: workspace.mode === "live",
+  };
+}
+
+/** Record a loader failure on the workspace in the shared fallback shape. */
+export function loaderError(workspace: Workspace, error: unknown, fallback: string) {
+  workspace.error = error instanceof Error ? error.message : fallback;
+}
+
+/** Mark the requested object unavailable (no access / removed upstream). */
+export function markUnavailable(
+  workspace: Workspace,
+  sourceUrl: string,
+  title: string,
+  message: string,
+) {
+  workspace.unavailable = true;
+  workspace.error = message;
+  workspace.page = {
+    ...workspace.page,
+    title,
+    description: "",
+    items: [],
+    tools: [],
+    text: [],
+    notices: [],
+    sourceUrl,
+    authenticated: true,
+  };
+}

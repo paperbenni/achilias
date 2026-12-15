@@ -1,6 +1,10 @@
-import { fetchAuthenticatedHtml, fetchPage, IliasError } from "./client";
+import { fetchAuthenticatedHtml, fetchPage } from "./client";
 import { objectUrl, upstreamUrl } from "./config";
-import { emptyPage, getWorkspaceContext } from "./workspace-context";
+import {
+  getWorkspaceContext,
+  loaderError,
+  loaderPage,
+} from "./workspace-context";
 import { loadWorkspacePage } from "./page-cache";
 import { indexedSearchItems } from "./search-index";
 import { loadMemberships } from "./memberships";
@@ -75,10 +79,11 @@ export async function getAccountState(kind: AccountKind, demo = false): Promise<
   const { workspace, session } = await getWorkspaceContext(demo);
   const sourceFor = (instance: string) =>
     kind === "calendar" ? calendarUrl(instance) : kind === "mail" ? mailUrl(instance) : instance;
-  workspace.page = {
-    ...emptyPage(sourceFor(workspace.instance), kind === "calendar" ? "Calendar" : kind === "mail" ? "Mail" : "Results & grades"),
-    authenticated: workspace.mode === "live",
-  };
+  loaderPage(
+    workspace,
+    sourceFor(workspace.instance),
+    kind === "calendar" ? "Calendar" : kind === "mail" ? "Mail" : "Results & grades",
+  );
   const state: AccountState = {
     workspace,
     kind,
@@ -122,10 +127,7 @@ export async function getAccountState(kind: AccountKind, demo = false): Promise<
     workspace.fetchedAt = new Date().toISOString();
     return state;
   } catch (e) {
-    workspace.error =
-      e instanceof IliasError || e instanceof Error
-        ? e.message
-        : "Could not load this page.";
+    loaderError(workspace, e, "Could not load this page.");
     return state;
   }
 }

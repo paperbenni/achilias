@@ -1697,6 +1697,14 @@ function peerReviewSubmittedFields(
       if (submitted === "1") params.set(field.name, "1");
       else if (submitted !== "")
         throw new IliasError("Invalid checkbox value.", 400);
+    } else if (field.kind === "rating") {
+      // Ratings save via per-criterion AJAX (phase 1 in savePeerReview);
+      // the form POST itself ignores them in ILIAS.
+      if (
+        submitted !== "" &&
+        !field.options?.some((option) => option.value === submitted)
+      )
+        throw new IliasError("Invalid rating value.", 400);
     } else params.set(field.name, submitted);
   }
   if (form.command) params.append(form.command[0], form.command[1]);
@@ -1723,6 +1731,36 @@ export async function savePeerReview(
   if (!parsed.supported || !parsed.form)
     throw new IliasError(parsed.reason || "Unsupported peer-review form.", 409);
   const fields = peerReviewSubmittedFields(parsed.form, parsed.fields, values);
+  const savedRatings: string[] = [];
+  for (const field of parsed.fields) {
+    if (field.kind !== "rating" || !field.critId || !parsed.ratingAjaxUrl)
+      continue;
+    const submitted = values[field.name] ?? field.value;
+    if (!submitted || submitted === field.value) continue;
+    try {
+      const ajaxFields = new URLSearchParams({
+        peer_id: peerId,
+        crit_id: field.critId,
+        value: submitted,
+      });
+      const { response } = await fetchUpstream(session, parsed.ratingAjaxUrl, {
+        form: ajaxFields,
+        writeKind: "exc",
+        writeId: exerciseId,
+      });
+      await response.body?.cancel().catch(() => undefined);
+      savedRatings.push(field.label);
+    } catch {
+      throw new IliasError(
+        `The rating for "${field.label}" could not be saved, so your peer review was not submitted.` +
+          (savedRatings.length
+            ? ` Ratings already saved remain saved: ${savedRatings.join(", ")}.`
+            : "") +
+          " Check ILIAS before retrying.",
+        409,
+      );
+    }
+  }
   await postForm(session, parsed.form, fields);
   const after = await fetchPeerReviewItem(session, exerciseId, unitId, peerId);
   const matches = (current: string, submitted: string) =>
@@ -1732,14 +1770,15 @@ export async function savePeerReview(
     parsed.fields.every((field) => {
       const now = after.fields.find((candidate) => candidate.name === field.name);
       if (!now) return false;
+      const rawSubmitted = values[field.name] !== undefined ? values[field.name] : field.value;
       const submitted =
-        values[field.name] !== undefined
-          ? field.kind === "checkbox"
-            ? values[field.name] === "1"
+        field.kind === "rating" && rawSubmitted === ""
+          ? field.value
+          : field.kind === "checkbox"
+            ? rawSubmitted === "1"
               ? "1"
               : ""
-            : values[field.name]
-          : field.value;
+            : rawSubmitted;
       return matches(now.value, submitted);
     });
   if (!verified)

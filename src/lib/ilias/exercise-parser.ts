@@ -1421,6 +1421,8 @@ export type ParsedPeerReviewItemForm = {
   form: ParsedForm | null;
   fields: import("./exercise-types").PeerReviewField[];
   recipient?: string;
+  /** Validated updateCritAjax endpoint from the page's setAjax init. */
+  ratingAjaxUrl?: string;
 };
 
 /**
@@ -1461,9 +1463,9 @@ export function parsePeerReviewItemForm(
     if (new URL(action).searchParams.get("peer_id") !== peerId) continue;
     const command = deleteCommandControl($, form, "updatepeerreview");
     if (!command) continue;
-    if (form.find("input[type='file'], .crit_widget").length)
+    if (form.find("input[type='file']").length)
       return unsupported(
-        "This peer review includes rating or file criteria that Achilias cannot submit safely yet. Give feedback in ILIAS.",
+        "This peer review includes file criteria that Achilias cannot submit safely yet. Give feedback in ILIAS.",
       );
     const scopeFields = formFields($, form);
     if (!formScopeMatches(action, scopeFields)) continue;
@@ -1474,6 +1476,34 @@ export function parsePeerReviewItemForm(
       const row = $(group);
       const label =
         clean(row.find(".control-label, label").first().text()) || "Criterion";
+      const widget = row.find(".crit_widget").first();
+      if (widget.length) {
+        const critId = widget.attr("data-crit-id") || "";
+        const optionValues = [
+          ...new Set(
+            [...(row.html() || "").matchAll(/saveCrit\([^,]*,\s*\d+,\s*'[^']*',\s*(\d+)\s*\)/g)].map(
+              (match) => match[1],
+            ),
+          ),
+        ].sort((a, b) => Number(a) - Number(b));
+        const stars = widget.find("ul.il-rating-stars").first();
+        const onCount = stars.find(
+          'img.ilRatingIcon[src*="icon_rate_on"]',
+        ).length;
+        if (!critId || !optionValues.length || !stars.length) {
+          badControl = true;
+          return;
+        }
+        fields.push({
+          name: `prccc_rating_${critId}`,
+          label,
+          kind: "rating",
+          value: onCount ? String(onCount) : "",
+          options: optionValues.map((value) => ({ value, label: value })),
+          critId,
+        });
+        return;
+      }
       const textarea = row.find("textarea[name]").first();
       const select = row.find("select[name]").first();
       const checkbox = row.find("input[type='checkbox'][name]").first();
@@ -1554,11 +1584,41 @@ export function parsePeerReviewItemForm(
         "This peer review form includes criteria types Achilias cannot submit safely yet. Give feedback in ILIAS.",
       );
     if (!fields.length) continue;
+    let ratingAjaxUrl: string | undefined;
+    if (fields.some((field) => field.kind === "rating")) {
+      const ajaxCalls = $("script")
+        .toArray()
+        .flatMap((script) =>
+          literalCallArguments($(script).text(), ["il", "ExcPeerReview", "setAjax"]),
+        );
+      const candidate = ajaxCalls
+        .map((args) => (typeof args[0] === "string" ? args[0] : ""))
+        .flatMap((href) => {
+          const resolved = href ? upstreamLink(href, source) : undefined;
+          return resolved ? [resolved] : [];
+        })
+        .find((candidateUrl) =>
+          exerciseChainCommand(
+            candidateUrl,
+            ["ilExPeerReviewGUI"],
+            ["updatecritajax"],
+            exerciseId,
+            unitId,
+            true,
+          ),
+        );
+      if (!candidate)
+        return unsupported(
+          "This peer review includes rating criteria but ILIAS did not offer a recognised rating endpoint. Give feedback in ILIAS.",
+        );
+      ratingAjaxUrl = candidate;
+    }
     return {
       supported: true,
       form: { action, fields: scopeFields, command },
       fields,
       recipient,
+      ratingAjaxUrl,
     };
   }
   return unsupported(

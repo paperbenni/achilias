@@ -176,7 +176,7 @@ export function SettingsView({
               {
                 title: "Advanced exercise workflows",
                 description:
-                  "Changing team membership, feedback attachments, giving peer-review feedback with rating or file criteria, and relative or individual deadlines use ILIAS. Team memberships and peer-review status are listed natively for learners and tutors. Learner file and ZIP uploads, deleting your own submitted files, and tutor unit deletion are native when ILIAS offers the recognised forms.",
+                  "Changing team membership, feedback attachments, giving peer-review feedback with file criteria, and relative or individual deadlines use ILIAS. Team memberships and peer-review status are listed natively for learners and tutors. Learner file and ZIP uploads, deleting your own submitted files, and tutor unit deletion are native when ILIAS offers the recognised forms.",
                 supported: false,
                 htmlBased: true,
               },

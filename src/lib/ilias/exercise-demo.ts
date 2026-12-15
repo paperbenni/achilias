@@ -221,6 +221,17 @@ export function demoPeerReviewData(peerId?: string) {
             ],
           },
           {
+            name: "prccc_rating_21",
+            label: "Overall impression",
+            kind: "rating" as const,
+            value: "3",
+            critId: "21",
+            options: [1, 2, 3, 4, 5].map((n) => ({
+              value: String(n),
+              label: String(n),
+            })),
+          },
+          {
             name: "prccc_bool_13",
             label: "Images included",
             kind: "checkbox" as const,

@@ -29,7 +29,16 @@ const session = (readOnly = false): Session => ({
   status: "connected",
 });
 
-function itemFormHtml(state: { text: string; bool12: string; bool13: string }) {
+function ratingWidget(rating: string) {
+  const stars = [1, 2, 3, 4, 5]
+    .map((n) => {
+      const on = Number(rating) >= n;
+      return `<li class="il-rating-star"><a href="#" onclick="il.ExcPeerReview.saveCrit(this, 9002, '21', ${n})"><img class="ilRatingIcon" src="icon_rate_${on ? "on" : "off"}.svg"></a></li>`;
+    })
+    .join("");
+  return `<div class="crit_widget" data-crit-id="21"><ul class="il-rating-stars">${stars}</ul></div>`;
+}
+function itemFormHtml(state: { text: string; bool12: string; bool13: string; rating: string }, opts: { fileCriteria?: boolean } = {}) {
   return `<!doctype html><html><body><a href="logout.php">Logout</a>
 <form method="post" action="ilias.php?ref_id=401&amp;cmdClass=ilExPeerReviewGUI&amp;cmdNode=7:21:77&amp;cmd=updatePeerReview&amp;ass_id=501&amp;peer_id=9002">
 <input type="hidden" name="csrf_token" value="peer-token">
@@ -37,6 +46,8 @@ function itemFormHtml(state: { text: string; bool12: string; bool13: string }) {
 <div class="form-group row"><label class="control-label" for="prccc_text_11">Clarity of the explanation</label><div class="col-sm-8"><textarea id="prccc_text_11" name="prccc_text_11" rows="10">${state.text}</textarea></div></div>
 <div class="form-group row"><label class="control-label" for="prccc_bool_12">Requirements met</label><div class="col-sm-8"><select id="prccc_bool_12" name="prccc_bool_12"><option value="">Please select</option><option value="1"${state.bool12 === "1" ? " selected" : ""}>Yes</option><option value="-1"${state.bool12 === "-1" ? " selected" : ""}>No</option></select></div></div>
 <div class="form-group row"><label class="control-label">Images included</label><div class="col-sm-8"><input type="checkbox" name="prccc_bool_13" value="1"${state.bool13 === "1" ? " checked" : ""}></div></div>
+<div class="form-group row"><label class="control-label">Overall impression</label><div class="col-sm-8">${ratingWidget(state.rating)}</div></div>
+${opts.fileCriteria ? '<div class="form-group row"><label class="control-label">Work file</label><div class="col-sm-8"><input type="file" name="prccc_file_31"></div></div>' : ""}
 <button type="submit" name="cmd[updatePeerReview]" value="Save">Save</button>
 </form></body></html>`;
 }
@@ -54,7 +65,9 @@ async function peerUpstream(
       text: "Clear structure, but the base case needs an example.",
       bool12: "1",
       bool13: "1",
+      rating: "3",
     },
+    ajaxPosts: [] as URLSearchParams[],
   };
   upstreamTransport.fetch = mock(
     async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
@@ -68,6 +81,17 @@ async function peerUpstream(
       const cmd = (target.searchParams.get("cmd") || "").toLowerCase();
       const cmdClass = target.searchParams.get("cmdClass") || "";
       if (init?.method === "POST") {
+        if (cmd === "updatecritajax") {
+          const body = new URLSearchParams(
+            typeof init.body === "string" ? init.body : "",
+          );
+          state.ajaxPosts.push(body);
+          if (opts.persist !== false)
+            state.values.rating = body.get("value") || state.values.rating;
+          return new Response(ratingWidget(state.values.rating), {
+            headers: { "content-type": "text/html" },
+          });
+        }
         if (cmd !== "updatepeerreview")
           throw new Error(`Unexpected POST ${target.href}`);
         const body = new URLSearchParams(
@@ -76,6 +100,7 @@ async function peerUpstream(
         state.posts.push(body);
         if (opts.persist !== false) {
           state.values = {
+            ...state.values,
             text: body.get("prccc_text_11") || "",
             bool12: body.get("prccc_bool_12") || "",
             bool13: body.has("prccc_bool_13") ? "1" : "",
@@ -86,6 +111,7 @@ async function peerUpstream(
           headers: { location: itemUrl },
         });
       }
+      const ajaxScript = `<script>il.ExcPeerReview.setAjax('ilias.php?ref_id=401&cmdClass=ilExPeerReviewGUI&cmdNode=7:21:77&cmd=updateCritAjax&cmdMode=asynch&ass_id=501');</script>`;
       const html =
         cmdClass === "ilAssignmentPresentationGUI"
           ? presentation
@@ -93,13 +119,13 @@ async function peerUpstream(
             ? list
             : cmd === "editpeerreviewitem"
               ? opts.rating
-                ? itemFormHtml(state.values).replace(
-                    "</form>",
-                    '<div class="crit_widget"></div></form>',
-                  )
+                ? itemFormHtml(state.values, { fileCriteria: true })
                 : itemFormHtml(state.values)
               : root;
-      return new Response(html, { headers: { "content-type": "text/html" } });
+      return new Response(
+        cmd === "editpeerreviewitem" ? html + ajaxScript : html,
+        { headers: { "content-type": "text/html" } },
+      );
     },
   ) as unknown as typeof fetch;
   return state;
@@ -134,6 +160,19 @@ test("item form parser recognises text, select, and checkbox criteria", async ()
     ["prccc_bool_12", "select", "1"],
     ["prccc_bool_13", "checkbox", "1"],
   ]);
+  const withRating = parsePeerReviewItemForm(
+    itemFormHtml({ text: "t", bool12: "1", bool13: "", rating: "4" }) +
+      `<script>il.ExcPeerReview.setAjax('ilias.php?ref_id=401&cmdClass=ilExPeerReviewGUI&cmdNode=7:21:77&cmd=updateCritAjax&cmdMode=asynch&ass_id=501');</script>`,
+    itemUrl,
+    "401",
+    "501",
+    "9002",
+  );
+  expect(withRating.supported).toBe(true);
+  expect(withRating.ratingAjaxUrl).toContain("cmd=updateCritAjax");
+  expect(
+    withRating.fields.find((f) => f.kind === "rating"),
+  ).toMatchObject({ name: "prccc_rating_21", critId: "21", value: "4" });
 });
 
 test("saving a peer review posts recognised fields and verifies by re-reading", async () => {
@@ -152,12 +191,27 @@ test("saving a peer review posts recognised fields and verifies by re-reading", 
   expect(body.get("csrf_token")).toBe("peer-token");
 });
 
-test("rating criteria fail closed before posting", async () => {
+test("rating criteria save via the recognised AJAX endpoint before the form", async () => {
+  const server = await peerUpstream();
+  const result = await savePeerReview(session(), "401", "501", "9002", {
+    prccc_rating_21: "5",
+  });
+  expect(result.saved).toBe(true);
+  expect(server.ajaxPosts).toHaveLength(1);
+  expect(server.ajaxPosts[0].get("peer_id")).toBe("9002");
+  expect(server.ajaxPosts[0].get("crit_id")).toBe("21");
+  expect(server.ajaxPosts[0].get("value")).toBe("5");
+  expect(server.posts).toHaveLength(1);
+  expect(server.posts[0].has("prccc_rating_21")).toBe(false);
+});
+
+test("file criteria fail closed before any posting", async () => {
   const server = await peerUpstream({ rating: true });
   await expect(
     savePeerReview(session(), "401", "501", "9002", { prccc_text_11: "x" }),
-  ).rejects.toThrow(/rating or file criteria/);
+  ).rejects.toThrow(/file criteria/);
   expect(server.posts).toEqual([]);
+  expect(server.ajaxPosts).toEqual([]);
 });
 
 test("unpersisted values are reported unconfirmed with exactly one POST", async () => {

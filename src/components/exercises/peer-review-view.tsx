@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Loader2, PenLine } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Loader2, PenLine, Star } from "lucide-react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -190,7 +190,50 @@ export function PeerReviewView({ state }: { state: PeerReviewState }) {
                       {field.label}
                       {field.required ? " *" : ""}
                     </Label>
-                    {field.kind === "select" ? (
+                    {field.kind === "rating" ? (
+                      <div
+                        role="radiogroup"
+                        aria-label={field.label}
+                        className="flex items-center gap-1"
+                      >
+                        {(field.options || []).map((option) => {
+                          const level = Number(option.value);
+                          const active =
+                            Number(values[field.name] || 0) >= level;
+                          return (
+                            <button
+                              key={option.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={values[field.name] === option.value}
+                              aria-label={`${level} of ${field.options?.length ?? level}`}
+                              disabled={!state.writeAllowed || saving}
+                              className="rounded-md p-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                              onClick={() =>
+                                setValues((current) => ({
+                                  ...current,
+                                  [field.name]: option.value,
+                                }))
+                              }
+                            >
+                              <Star
+                                aria-hidden="true"
+                                className={
+                                  active
+                                    ? "size-5 fill-amber-400 text-amber-400"
+                                    : "size-5 text-muted-foreground"
+                                }
+                              />
+                            </button>
+                          );
+                        })}
+                        <span className="ml-2 text-sm text-muted-foreground">
+                          {values[field.name]
+                            ? `${values[field.name]} / ${field.options?.length ?? ""}`
+                            : "Not rated"}
+                        </span>
+                      </div>
+                    ) : field.kind === "select" ? (
                       <Select
                         value={values[field.name] ?? ""}
                         disabled={!state.writeAllowed || saving}

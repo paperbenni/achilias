@@ -109,10 +109,12 @@ export type PeerReviewPeer = {
 export type PeerReviewField = {
   name: string;
   label: string;
-  kind: "text" | "select" | "checkbox";
+  kind: "text" | "select" | "checkbox" | "rating";
   value: string;
   options?: { value: string; label: string }[];
   required?: boolean;
+  /** Criterion id for rating fields (AJAX crit_id parameter). */
+  critId?: string;
 };
 export type PeerReviewRow = {
   recipient: string;

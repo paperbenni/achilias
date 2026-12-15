@@ -397,6 +397,29 @@ export function OwnSubmissionPanel({
             No files submitted yet.
           </p>
         )}
+        {panel.team && (
+          <div className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Your team</h3>
+            {panel.team.members.length ? (
+              <div className="flex flex-wrap gap-1.5">
+                {panel.team.members.map((member) => (
+                  <Badge key={member} variant="secondary">
+                    {member}
+                  </Badge>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">
+                You are not in a team for this unit yet.
+              </p>
+            )}
+            <div>
+              <OriginalLink href={panel.team.sourceUrl} compact>
+                Manage team in ILIAS
+              </OriginalLink>
+            </div>
+          </div>
+        )}
         {panel.canUpload ? (
           <form
             className="flex flex-col gap-3"

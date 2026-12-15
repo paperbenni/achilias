@@ -304,8 +304,41 @@ export function parseGrading(
       return index >= 0 ? clean(cells.eq(index).text()) : "";
     };
     const team = headers.some((h) => /^team(?:$|\s)/i.test(h));
-    const name =
+    let name =
       cellText(/^(name|team|teilnehm|participant)/) || `Participant ${id}`;
+    // Team rows render one member per line/block in the name (or dedicated
+    // team-members) cell; the trailing "(teamId)" info follows them.
+    let members: string[] | undefined;
+    if (team) {
+      const membersColumn = column(
+        /^team[-\s]?members|teammitglieder|^(members|mitglieder)$/i,
+      );
+      const nameColumn = column(/^(name|team|teilnehm|participant)/);
+      const sourceColumn =
+        membersColumn >= 0 && membersColumn !== nameColumn
+          ? membersColumn
+          : nameColumn;
+      if (sourceColumn >= 0) {
+        const cell = cells.eq(sourceColumn).clone();
+        cell.find("a, button, svg, input, .smallred").remove();
+        const parts = (cell.html() || "")
+          .split(/<br\s*\/?>|<\/div\s*>/i)
+          .map((part) =>
+            clean(part.replace(/<[^>]+>/g, " "))
+              .replace(/\s*\(\d+\)\s*$/, "")
+              .trim(),
+          )
+          .filter(
+            (part, index, all) =>
+              !!part &&
+              !/^\(\d+\)$/.test(part) &&
+              all.indexOf(part) === index,
+          );
+        if (parts.length)
+          members = parts.slice(0, 50);
+      }
+      if (members?.length) name = members.join(", ");
+    }
     const statusControl = r.find(`select[name="status[${id}]"]`);
     const status = statusControl.val();
     const mark = r.find(`input[name="mark[${id}]"]`);
@@ -374,6 +407,7 @@ export function parseGrading(
           ? String(notice.val() || "")
           : null,
       feedback: rowFeedback.length ? clean(rowFeedback.text()) : null,
+      ...(members?.length ? { members } : {}),
       downloadUrl,
       feedbackUrl,
       originalUrl: source,
@@ -632,6 +666,10 @@ export function findOwnPresentationUrl(
 }
 export type ParsedOwnPresentation = {
   submissionUrl?: string;
+  teamUrl?: string;
+  /** Team members from the presentation property; [] when ILIAS says the
+   * learner has no team yet, null when no team property was offered. */
+  teamMembers: string[] | null;
   submittedTitles: string[] | null;
 };
 /** The assignment panel offers the submission screen link only when the
@@ -653,6 +691,35 @@ export function parseOwnPresentation(
       unitId,
     ),
   );
+  const teamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+    exerciseChainCommand(
+      url,
+      TEAM_CLASSES,
+      ["submissionscreenteam"],
+      exerciseId,
+      unitId,
+    ),
+  );
+  let teamMembers: string[] | null = null;
+  $(".il-item-property-name").each((_, node) => {
+    if (teamMembers !== null) return;
+    if (!/team[-\s]?members|teammitglieder/i.test(clean($(node).text())))
+      return;
+    const value = $(node).siblings(".il-item-property-value");
+    const text = clean(value.text());
+    if (/no team yet|not.*team|keinem team|kein team/i.test(text)) {
+      teamMembers = [];
+      return;
+    }
+    const firstSegment =
+      value.html()?.split(/<br\s*\/?>/i)[0] ?? "";
+    const names = clean(firstSegment.replace(/<[^>]+>/g, " "))
+      .replace(/\s*(manage team|team verwalten|delete team|team löschen|team log).*$/i, "")
+      .split(";")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    teamMembers = names.slice(0, 100);
+  });
   let submittedTitles: string[] | null = null;
   $(".il-item-property-name").each((_, node) => {
     if (submittedTitles !== null) return;
@@ -670,7 +737,7 @@ export function parseOwnPresentation(
       .map((part) => clean(load(part).text()))
       .filter(Boolean) || text.split(/\s{2,}/).filter(Boolean);
   });
-  return { submissionUrl, submittedTitles };
+  return { submissionUrl, teamUrl, teamMembers, submittedTitles };
 }
 export type ParsedOwnSubmissionScreen = {
   recognized: boolean;
@@ -1068,3 +1135,47 @@ export function parseUnitDeleteForm(
   }
   return null;
 }
+export type ParsedOwnTeamPage = {
+  recognized: boolean;
+  members: string[];
+};
+
+const TEAM_CLASSES = [
+  "ilAssignmentPresentationGUI",
+  "ilExSubmissionGUI",
+  "ilExSubmissionTeamGUI",
+];
+
+/** The learner's team page (submissionScreenTeam): the assignment team's
+ * member table. Member names come from the name cell of each row, without
+ * access-warning text. Join/leave/create actions on this page are never
+ * followed — they stay in ILIAS. */
+export function parseOwnTeamPage(
+  html: string,
+  source: string,
+  exerciseId: string,
+  url: string,
+  unitId: string,
+): ParsedOwnTeamPage {
+  void source;
+  if (
+    !exerciseChainCommand(url, TEAM_CLASSES, ["submissionscreenteam"], exerciseId, unitId)
+  )
+    return { recognized: false, members: [] };
+  const $ = load(html);
+  const members: string[] = [];
+  $("table tbody tr, table > tr").each((_, row) => {
+    const cells = $(row).children("td");
+    if (!cells.length) return;
+    const nameCell = cells.length > 1 ? cells.eq(1) : cells.eq(0);
+    const clone = nameCell.clone();
+    clone.find(".smallred, [class*='access'], .warning").remove();
+    const name = clean(clone.text()).slice(0, 300);
+    if (name && !members.includes(name)) members.push(name);
+  });
+  const recognized =
+    members.length > 0 ||
+    /team/i.test(clean($("h1, h2, .ilTableTitle").first().text()));
+  return { recognized, members: members.slice(0, 100) };
+}
+export { TEAM_CLASSES as OWN_TEAM_CLASSES };

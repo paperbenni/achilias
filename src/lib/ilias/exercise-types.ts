@@ -21,6 +21,8 @@ export type Submission = {
   name: string;
   login: string;
   team: boolean;
+  /** Team members for team rows, when ILIAS listed them separately. */
+  members?: string[];
   submitted: string | null;
   late: boolean | null;
   status: AssessmentStatus | null;
@@ -75,9 +77,15 @@ export type OwnSubmissionFile = {
   downloadUrl?: string;
 };
 /** The learner's own submission panel for one unit, when ILIAS offers one. */
+export type OwnSubmissionTeam = {
+  members: string[];
+  sourceUrl: string;
+};
 export type OwnSubmission = {
   recognized: boolean;
   canUpload: boolean;
+  /** The learner's own team for team units, when ILIAS lists one. */
+  team?: OwnSubmissionTeam;
   /** ILIAS offers the ZIP upload form (extracts into separate files). */
   canUploadZip?: boolean;
   files: OwnSubmissionFile[];

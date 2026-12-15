@@ -580,6 +580,11 @@ export function ExerciseView({ state }: { state: ExerciseState }) {
                               ? "Submission date not shown"
                               : "No submission recorded")}
                       </ItemDescription>
+                      {row.members && row.members.length > 1 && (
+                        <p className="text-xs text-muted-foreground">
+                          Members: {row.members.join(", ")}
+                        </p>
+                      )}
                       <div className="flex flex-wrap gap-2">
                         <Badge
                           variant={

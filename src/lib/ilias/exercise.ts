@@ -23,6 +23,7 @@ import {
   parseCreateLink,
   parseExerciseUnits,
   parseOwnPresentation,
+  parseOwnTeamPage,
   parseOwnSubmissionScreen,
   parseOwnDeleteForm,
   parseUnitDeleteForm,
@@ -610,6 +611,38 @@ type OwnDiscovery = {
   zipFormUrl?: string;
   screen?: { html: string; url: string };
 };
+async function fetchOwnTeam(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  presentation: { teamUrl?: string; teamMembers: string[] | null; url: string },
+): Promise<import("./exercise-types").OwnSubmissionTeam | undefined> {
+  void exerciseId;
+  if (presentation.teamUrl) {
+    try {
+      const teamPage = await fetchAuthenticatedHtml(session, presentation.teamUrl);
+      const parsedTeam = parseOwnTeamPage(
+        teamPage.html,
+        teamPage.url,
+        exerciseId,
+        teamPage.url,
+        unitId,
+      );
+      if (parsedTeam.recognized)
+        return {
+          members: parsedTeam.members.length
+            ? parsedTeam.members
+            : (presentation.teamMembers ?? []),
+          sourceUrl: teamPage.url,
+        };
+    } catch {
+      // Fall back to the presentation property below.
+    }
+  }
+  if (presentation.teamMembers !== null)
+    return { members: presentation.teamMembers, sourceUrl: presentation.url };
+  return undefined;
+}
 async function discoverOwnSubmissionInternal(
   session: Session,
   exerciseId: string,
@@ -704,11 +737,17 @@ async function discoverOwnSubmissionInternal(
         canUploadZip = false;
       }
     }
+    const team = await fetchOwnTeam(session, exerciseId, unitId, {
+      teamUrl: parsedPresentation.teamUrl,
+      teamMembers: parsedPresentation.teamMembers,
+      url: presentation.url,
+    });
     return {
       panel: {
         recognized: true,
         canUpload,
         canUploadZip,
+        ...(team ? { team } : {}),
         ...uploadLimits,
         files: parsed.files,
         lateWarning: parsed.lateWarning,
@@ -720,11 +759,17 @@ async function discoverOwnSubmissionInternal(
       screen: { html: screen.html, url: screen.url },
     };
   }
-  if (parsedPresentation.submittedTitles !== null)
+  if (parsedPresentation.submittedTitles !== null) {
+    const team = await fetchOwnTeam(session, exerciseId, unitId, {
+      teamUrl: parsedPresentation.teamUrl,
+      teamMembers: parsedPresentation.teamMembers,
+      url: presentation.url,
+    });
     return {
       panel: {
         recognized: true,
         canUpload: false,
+        ...(team ? { team } : {}),
         files: parsedPresentation.submittedTitles.map((title) => ({
           id: "",
           title,
@@ -736,6 +781,7 @@ async function discoverOwnSubmissionInternal(
         sourceUrl: presentation.url,
       },
     };
+  }
   return unrecognized;
 }
 export async function getOwnSubmissionDownload(

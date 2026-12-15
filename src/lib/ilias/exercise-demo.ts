@@ -144,6 +144,10 @@ export function demoExercise(state: ExerciseState): ExerciseState {
     recognized: true,
     ownSubmission: {
       recognized: true,
+      team: {
+        members: ["Alex Example", "Maya Chen", "Jonas Becker"],
+        sourceUrl: base,
+      },
       canUpload: true,
       canUploadZip: true,
       lateWarning: false,

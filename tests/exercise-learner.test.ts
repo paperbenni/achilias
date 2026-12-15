@@ -760,3 +760,116 @@ test("upload form parser keeps file and zip variants strictly apart", async () =
     parseOwnUploadForm(await fixture("upload"), screenUrl, "401", "501"),
   ).not.toBeNull();
 });
+test("grading parser extracts team members from br-separated name cells", async () => {
+  const { parseGrading } = await import("../src/lib/ilias/exercise-parser");
+  const html = `
+    <form action="ilias.php?ref_id=401&amp;cmdClass=ilExerciseManagementGUI&amp;cmdNode=m:t&amp;cmd=saveStatusAll&amp;ass_id=501">
+    <table id="tbl_exc_mem"><thead><tr><th></th><th>Team</th><th>Login</th><th>Abgabedatum</th><th>Bewertung</th><th>Note</th><th>Interne Notiz</th><th>Rückmeldung</th><th>Aktionen</th></tr></thead>
+    <tbody><tr>
+      <td><input type="hidden" name="listed_part_ids[]" value="701"></td>
+      <td>Maya Chen<br>Jonas Becker<br><div class="small">(42)</div></td>
+      <td></td><td>08. Nov 2026</td>
+      <td><select name="status[701]"><option value="notgraded" selected>Nicht bewertet</option></select></td>
+      <td><input name="mark[701]" value=""></td>
+      <td><input name="notice[701]" value=""></td><td></td><td></td>
+    </tr></tbody></table></form>`;
+  const parsed = parseGrading(html, screenUrl, "401", "501");
+  expect(parsed.submissions).toHaveLength(1);
+  expect(parsed.submissions[0].team).toBe(true);
+  expect(parsed.submissions[0].members).toEqual(["Maya Chen", "Jonas Becker"]);
+  expect(parsed.submissions[0].name).toBe("Maya Chen, Jonas Becker");
+});
+
+test("presentation parser reads team members and the validated team page link", async () => {
+  const parsed = parseOwnPresentation(
+    await fixture("presentation-team"),
+    rootUrl,
+    "401",
+    "501",
+  );
+  expect(parsed.teamMembers).toEqual(["Alex Example", "Maya Chen"]);
+  expect(parsed.teamUrl).toContain("cmd=submissionScreenTeam");
+});
+
+test("team page parser lists members without access-warning text and rejects foreign chains", async () => {
+  const { parseOwnTeamPage } = await import("../src/lib/ilias/exercise-parser");
+  const teamUrl =
+    base +
+    "ilias.php?ref_id=401&cmdClass=ilExSubmissionTeamGUI&cmdNode=7:21:77&cmd=submissionScreenTeam&ass_id=501";
+  const parsed = parseOwnTeamPage(
+    await fixture("team"),
+    teamUrl,
+    "401",
+    teamUrl,
+    "501",
+  );
+  expect(parsed).toEqual({
+    recognized: true,
+    members: ["Alex Example", "Maya Chen"],
+  });
+  const foreign = teamUrl.replace("ref_id=401", "ref_id=999");
+  expect(
+    parseOwnTeamPage(await fixture("team"), foreign, "401", foreign, "501")
+      .recognized,
+  ).toBe(false);
+});
+
+test("discovered panel carries the own team from the team page", async () => {
+  const [root, presentationTeam, screen, upload, uploadZip, teamPage] =
+    await Promise.all([
+      fixture("root"),
+      fixture("presentation-team"),
+      fixture("submission"),
+      fixture("upload"),
+      fixture("upload-zip"),
+      fixture("team"),
+    ]);
+  let extracted = false;
+  upstreamTransport.fetch = mock(
+    async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const target = new URL(String(input));
+      if (target.pathname.endsWith("goto.php"))
+        return new Response(null, {
+          status: 302,
+          headers: { location: rootUrl },
+        });
+      const cmd = target.searchParams.get("cmd") || "";
+      const cmdClass = target.searchParams.get("cmdClass") || "";
+      if (init?.method === "POST") {
+        if (cmd === "upload") {
+          extracted = true;
+          return new Response(
+            JSON.stringify({ status: 1, message: "", "": "bundle.zip" }),
+            { headers: { "content-type": "application/json" } },
+          );
+        }
+        if (cmd === "addUpload")
+          return new Response(null, {
+            status: 302,
+            headers: { location: screenUrl },
+          });
+        throw new Error(`Unexpected POST ${target.href}`);
+      }
+      const html =
+        cmdClass === "ilAssignmentPresentationGUI"
+          ? presentationTeam
+          : cmd === "submissionScreenTeam"
+            ? teamPage
+            : cmd === "submissionScreen"
+              ? extracted
+                ? await fixture("submission-zip-done")
+                : screen
+              : cmd === "uploadForm"
+                ? upload
+                : cmd === "uploadZipForm"
+                  ? uploadZip
+                  : root;
+      return new Response(html, { headers: { "content-type": "text/html" } });
+    },
+  ) as unknown as typeof fetch;
+  const { submitOwnZipSubmission } = await import("../src/lib/ilias/exercise");
+  const result = await submitOwnZipSubmission(session(), "401", "501", zipFile());
+  expect(result.outcomes[0].status).toBe("confirmed");
+  expect(result.panel.team?.members).toEqual(["Alex Example", "Maya Chen"]);
+  expect(result.panel.team?.sourceUrl).toContain("cmd=submissionScreenTeam");
+});

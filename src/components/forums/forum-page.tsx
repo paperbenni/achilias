@@ -12,7 +12,13 @@ export async function ForumPage({
   threadId?: string;
   query: { demo?: string; page?: string; order?: string };
 }) {
-  if (!validObjectId(forumId) || (threadId && !validObjectId(threadId)))
+  const demoEarly = query.demo === "1";
+  if (
+    !validObjectId(forumId) ||
+    (threadId &&
+      !validObjectId(threadId) &&
+      !(demoEarly && /^demo-topic-\d+$/.test(threadId)))
+  )
     notFound();
   let page;
   let order;

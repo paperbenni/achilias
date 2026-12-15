@@ -453,6 +453,7 @@ export function QuickSearch({
     <CommandDialog
       open={open}
       onOpenChange={onOpenChange}
+      showCloseButton
       title="Find a course or material"
       description="Search your courses, this page, bookmarks, and recent history, or search the ILIAS repository."
       className="top-1/2 flex max-h-[min(88svh,52rem)] w-[calc(100%-2rem)] max-w-[calc(100%-2rem)] -translate-y-1/2 flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl"

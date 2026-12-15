@@ -69,7 +69,7 @@ try {
   await page
     .getByRole("heading", { name: "Human–Computer Interaction", exact: true })
     .waitFor();
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
 
   await page
@@ -108,7 +108,7 @@ try {
     .getByRole("link", { name: "Linear Algebra I", exact: true })
     .waitFor();
   await otherTab.close();
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
   await page
     .getByRole("textbox", { name: "Filter courses and materials" })
@@ -119,10 +119,10 @@ try {
     .fill("");
   await page.getByRole("radio", { name: "List view" }).click();
   assert.equal(await page.locator(".resource-row").count(), 4);
-  await page.getByRole("link", { name: "My courses", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "My courses", exact: true }).click();
   await page.getByRole("heading", { name: "Courses", exact: true }).waitFor();
   assert.equal(await page.locator(".course-card").count(), 4);
-  await page.getByRole("link", { name: "Overview", exact: true }).click();
+  await page.getByRole("navigation", { name: "Workspace", exact: true }).getByRole("link", { name: "Overview", exact: true }).click();
   await page.getByRole("heading", { name: "Overview", exact: true }).waitFor();
   await page
     .getByRole("link", {
@@ -134,15 +134,19 @@ try {
   await page.getByText("Office hours: Tuesdays", { exact: false }).waitFor();
   await page.getByRole("tab", { name: "Tools" }).click();
   await page.getByRole("link", { name: "Members", exact: false }).waitFor();
-  await page.getByRole("tab", { name: "Materials 5" }).click();
+  await page.getByRole("tab", { name: "Materials 6" }).click();
   await page
-    .getByRole("button", { name: "Check your understanding", exact: true })
+    .getByRole("link", { name: "Check your understanding", exact: true })
     .click();
+  // Tests open in the native reader now, not the unsupported-item dialog.
   await page
-    .getByRole("dialog")
-    .getByRole("link", { name: "Visit ILIAS" })
+    .getByRole("heading", { name: "Check your understanding", exact: true })
     .waitFor();
-  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await page.getByText("Passes allowed", { exact: false }).waitFor();
+  await page.goBack();
+  await page
+    .getByRole("heading", { name: "Introduction to Computer Science", exact: true })
+    .waitFor();
   await page
     .getByRole("link", { name: "Lecture materials", exact: true })
     .click();

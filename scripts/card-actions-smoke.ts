@@ -35,14 +35,42 @@ try {
     0,
     "Bookmark click opened details",
   );
-  await clickPadding(".course-card", title);
-  await close();
-  for (const key of ["Enter", "Space"]) {
-    await page.getByRole("button", { name: title, exact: true }).focus();
-    await page.keyboard.press(key);
-    await expect(page.getByRole("dialog")).toBeVisible();
-    await close();
+  // Tests are supported now: padding clicks and Enter navigate to the
+  // native reader instead of opening the unsupported-item dialog.
+  async function clickPaddingLink(selector: string) {
+    const entry = page
+      .locator(selector)
+      .filter({
+        has: page.getByRole("link", { name: title, exact: true }),
+      });
+    await entry.scrollIntoViewIfNeeded();
+    const box = await entry.boundingBox();
+    assert.ok(box);
+    await page.mouse.click(box.x + 12, box.y + box.height - 8);
+    await expect(page).toHaveURL(/\/objects\/tst\/403/);
+    await expect(
+      page.getByRole("heading", { name: title, exact: true }),
+    ).toBeVisible();
+    assert.equal(await page.getByRole("dialog").count(), 0);
+    await page.goBack();
+    await expect(
+      page.getByRole("heading", {
+        name: "Introduction to Computer Science",
+        exact: true,
+      }),
+    ).toBeVisible();
   }
+  await clickPaddingLink(".course-card");
+  await page.getByRole("link", { name: title, exact: true }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/objects\/tst\/403/);
+  await page.goBack();
+  await expect(
+    page.getByRole("heading", {
+      name: "Introduction to Computer Science",
+      exact: true,
+    }),
+  ).toBeVisible();
   assert.equal(
     await page
       .getByText("Open this learning space to find your materials.", {
@@ -52,8 +80,8 @@ try {
     0,
   );
   await page.getByRole("radio", { name: "List view", exact: true }).click();
-  await clickPadding(".resource-row", title);
-  await close();
+  await clickPaddingLink(".resource-row");
+  await page.getByRole("radio", { name: "List view", exact: true }).click();
   // Supported row links must retain the same large hit area after changing the
   // primary text action to a normal link rather than an animated Button slot.
   const folder = page

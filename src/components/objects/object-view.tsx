@@ -244,7 +244,7 @@ export function ObjectView({ state }: { state: ObjectState }) {
           </h2>
           <ItemGroup aria-label={`Contents of ${object.title}`} className="flex flex-col gap-2">
             {object.links.map((link, index) => (
-              <Item key={`${link.url}-${index}`} variant="outline">
+              <Item key={`${link.url}-${index}`} variant="outline" className="relative">
                 <ItemMedia variant="icon">
                   <BookOpen />
                 </ItemMedia>
@@ -310,7 +310,7 @@ export function ObjectView({ state }: { state: ObjectState }) {
           <CardContent>
             <ItemGroup aria-label="Actions in ILIAS" className="flex flex-col gap-2">
               {object.actions.map((action) => (
-                <Item key={`${action.title}-${action.url}`} variant="outline">
+                <Item key={`${action.title}-${action.url}`} variant="outline" className="relative">
                   <ItemMedia variant="icon">
                     <ObjectTypeIcon />
                   </ItemMedia>

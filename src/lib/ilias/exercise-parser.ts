@@ -670,6 +670,8 @@ export function findOwnPresentationUrl(
 export type ParsedOwnPresentation = {
   submissionUrl?: string;
   teamUrl?: string;
+  createTeamUrl?: string;
+  deleteTeamUrl?: string;
   peerReview: OwnPeerReviewStatus | null;
   /** Team members from the presentation property; [] when ILIAS says the
    * learner has no team yet, null when no team property was offered. */
@@ -724,6 +726,18 @@ export function parseOwnPresentation(
       .filter(Boolean);
     teamMembers = names.slice(0, 100);
   });
+  const createTeamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+    exerciseChainCommand(url, TEAM_CLASSES, ["createteam"], exerciseId, unitId),
+  );
+  const deleteTeamUrl = ownLinks($, html, source, "a[href]").find((url) =>
+    exerciseChainCommand(
+      url,
+      TEAM_CLASSES,
+      ["confirmdeleteteam"],
+      exerciseId,
+      unitId,
+    ),
+  );
   const giveUrl = ownLinks($, html, source, "a[href], a[data-action]").find(
     (url) =>
       exerciseChainCommand(
@@ -776,7 +790,15 @@ export function parseOwnPresentation(
       .map((part) => clean(load(part).text()))
       .filter(Boolean) || text.split(/\s{2,}/).filter(Boolean);
   });
-  return { submissionUrl, teamUrl, teamMembers, peerReview, submittedTitles };
+  return {
+    submissionUrl,
+    teamUrl,
+    createTeamUrl,
+    deleteTeamUrl,
+    teamMembers,
+    peerReview,
+    submittedTitles,
+  };
 }
 export type ParsedOwnSubmissionScreen = {
   recognized: boolean;
@@ -1177,6 +1199,8 @@ export function parseUnitDeleteForm(
 export type ParsedOwnTeamPage = {
   recognized: boolean;
   members: string[];
+  /** Aligned with members; user id from the row checkbox, or "" without one. */
+  memberIds: string[];
 };
 
 const TEAM_CLASSES = [
@@ -1200,9 +1224,10 @@ export function parseOwnTeamPage(
   if (
     !exerciseChainCommand(url, TEAM_CLASSES, ["submissionscreenteam"], exerciseId, unitId)
   )
-    return { recognized: false, members: [] };
+    return { recognized: false, members: [], memberIds: [] };
   const $ = load(html);
   const members: string[] = [];
+  const memberIds: string[] = [];
   $("table tbody tr, table > tr").each((_, row) => {
     const cells = $(row).children("td");
     if (!cells.length) return;
@@ -1210,12 +1235,21 @@ export function parseOwnTeamPage(
     const clone = nameCell.clone();
     clone.find(".smallred, [class*='access'], .warning").remove();
     const name = clean(clone.text()).slice(0, 300);
-    if (name && !members.includes(name)) members.push(name);
+    if (name && !members.includes(name)) {
+      members.push(name);
+      memberIds.push(
+        $(row).find('input[name="id[]"]').first().attr("value") || "",
+      );
+    }
   });
   const recognized =
     members.length > 0 ||
     /team/i.test(clean($("h1, h2, .ilTableTitle").first().text()));
-  return { recognized, members: members.slice(0, 100) };
+  return {
+    recognized,
+    members: members.slice(0, 100),
+    memberIds: memberIds.slice(0, 100),
+  };
 }
 export { TEAM_CLASSES as OWN_TEAM_CLASSES };
 /**
@@ -1652,4 +1686,53 @@ export function parsePeerReviewItemForm(
   return unsupported(
     "ILIAS did not offer a recognised peer-review form here. Give feedback in ILIAS.",
   );
+}
+export type ParsedTeamRemoveForm = {
+  form: ParsedForm;
+  /** Every id[] value rendered in the form (one member, or all for delete-team). */
+  memberIdsInForm: string[];
+};
+
+/**
+ * Recognise one stage of team-member removal: the team table form
+ * (cmd[confirmRemoveTeamMember] with id[] checkboxes) or the confirmation
+ * form (cmd[removeTeamMember] with hidden id[] items). Also used for
+ * whole-team deletion, where the confirmation carries every member id.
+ */
+export function parseTeamRemoveForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  stage: "confirm" | "delete",
+): ParsedTeamRemoveForm | null {
+  const $ = load(html);
+  const want =
+    stage === "confirm" ? "confirmremoveteammember" : "removeteammember";
+  const actionCommands =
+    stage === "confirm"
+      ? ["submissionscreenteam", "confirmremoveteammember"]
+      : ["confirmremoveteammember", "removeteammember", "submissionscreenteam", ""];
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(action, TEAM_CLASSES, actionCommands, exerciseId, unitId)
+    )
+      continue;
+    const memberIdsInForm = form
+      .find("input[name='id[]']")
+      .toArray()
+      .map((node) => $(node).attr("value") || "")
+      .filter((value) => validObjectId(value));
+    if (!memberIdsInForm.length) continue;
+    const command = deleteCommandControl($, form, want);
+    if (!command) continue;
+    const fields = formFields($, form).filter(
+      ([name]) => name !== "id[]" && !/^cmd(?:\[|$)/i.test(name),
+    );
+    return { form: { action, fields, command }, memberIdsInForm };
+  }
+  return null;
 }

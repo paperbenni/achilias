@@ -807,6 +807,7 @@ test("team page parser lists members without access-warning text and rejects for
   expect(parsed).toEqual({
     recognized: true,
     members: ["Alex Example", "Maya Chen"],
+    memberIds: ["9001", "9002"],
   });
   const foreign = teamUrl.replace("ref_id=401", "ref_id=999");
   expect(

@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
-import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
+import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Trash2, UserPlus, XCircle } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,11 @@ import {
 } from "@/components/ui/dialog";
 import { OriginalLink } from "@/components/navigation/original-link";
 import { SubmissionDownload } from "./submission-download";
+import {
+  createOwnTeamAction,
+  deleteOwnTeamAction,
+  removeOwnTeamMemberAction,
+} from "@/app/actions/exercises";
 import type {
   OwnSubmission,
   OwnSubmissionFile,
@@ -72,6 +78,14 @@ export function OwnSubmissionPanel({
   const [zipFile, setZipFile] = useState<File | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const [deleteTarget, setDeleteTarget] = useState<OwnSubmissionFile | null>(null);
+  const router = useRouter();
+  const [team, setTeam] = useState(panel.team);
+  const [teamTarget, setTeamTarget] = useState<{
+    kind: "create" | "remove" | "deleteTeam";
+    memberId?: string;
+    memberName?: string;
+  } | null>(null);
+  const [teamBusy, setTeamBusy] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   // Reset local upload state when the server panel prop is refreshed.
@@ -80,6 +94,7 @@ export function OwnSubmissionPanel({
     setPrevPanel(panel);
     setFiles(panel.files);
     setMaxFiles(panel.maxFiles);
+    setTeam(panel.team);
   }
   const perFileLimit = Math.min(
     panel.maxFileSize ?? MAX_FILE_BYTES,
@@ -186,6 +201,83 @@ export function OwnSubmissionPanel({
       toast.success("Files submitted to ILIAS");
     else if (results.length)
       toast.error("Some files were not submitted. See details below.");
+  }
+  async function confirmTeamChange() {
+    if (!teamTarget || teamBusy) return;
+    const target = teamTarget;
+    setTeamBusy(true);
+    try {
+      if (demo) {
+        if (target.kind === "create") {
+          setTeam((current) =>
+            current
+              ? {
+                  ...current,
+                  members: ["You (demo)"],
+                  memberIds: ["demo-self"],
+                  canCreateTeam: false,
+                }
+              : current,
+          );
+          toast.success("Team created in this demo");
+        } else if (target.kind === "remove" && target.memberId) {
+          setTeam((current) =>
+            current
+              ? {
+                  ...current,
+                  members: current.members.filter(
+                    (_, index) => current.memberIds?.[index] !== target.memberId,
+                  ),
+                  memberIds: current.memberIds?.filter(
+                    (id) => id !== target.memberId,
+                  ),
+                }
+              : current,
+          );
+          toast.success("Member removed in this demo");
+        } else if (target.kind === "deleteTeam") {
+          setTeam((current) =>
+            current
+              ? { ...current, members: [], memberIds: [], canDeleteTeam: false }
+              : current,
+          );
+          toast.success("Team deleted in this demo");
+        }
+        setTeamTarget(null);
+        return;
+      }
+      const connectionKey = connection;
+      const result =
+        target.kind === "create"
+          ? await createOwnTeamAction(exerciseId, unitId, connectionKey)
+          : target.kind === "remove" && target.memberId
+            ? await removeOwnTeamMemberAction(
+                exerciseId,
+                unitId,
+                target.memberId,
+                connectionKey,
+              )
+            : await deleteOwnTeamAction(exerciseId, unitId, connectionKey);
+      if ("error" in result && result.error) throw new Error(result.error);
+      setTeamTarget(null);
+      toast.success(
+        target.kind === "create"
+          ? "Team created in ILIAS"
+          : target.kind === "remove"
+            ? "Member removed in ILIAS"
+            : "Team deleted in ILIAS",
+      );
+      router.refresh();
+    } catch (caught) {
+      setTeamTarget(null);
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "The team change could not finish. Check ILIAS before retrying.",
+      );
+    } finally {
+      setTeamBusy(false);
+    }
   }
   async function confirmDelete() {
     const target = deleteTarget;
@@ -398,24 +490,65 @@ export function OwnSubmissionPanel({
             No files submitted yet.
           </p>
         )}
-        {panel.team && (
+        {team && (
           <div className="flex flex-col gap-2">
             <h3 className="text-sm font-medium">Your team</h3>
-            {panel.team.members.length ? (
-              <div className="flex flex-wrap gap-1.5">
-                {panel.team.members.map((member) => (
-                  <Badge key={member} variant="secondary">
-                    {member}
-                  </Badge>
-                ))}
-              </div>
+            {team.members.length ? (
+              <ul className="flex flex-col gap-1" aria-label="Team members">
+                {team.members.map((member, index) => {
+                  const memberId = team.memberIds?.[index] || "";
+                  return (
+                    <li
+                      key={`${member}:${index}`}
+                      className="flex items-center justify-between gap-2 text-sm"
+                    >
+                      <span className="min-w-0 truncate">{member}</span>
+                      {memberId && team.members.length > 1 && (
+                        <Button
+                          variant="ghost"
+                          size="icon-sm"
+                          aria-label={`Remove ${member} from the team`}
+                          title="Remove from team"
+                          disabled={!writeAllowed || teamBusy}
+                          onClick={() =>
+                            setTeamTarget({ kind: "remove", memberId, memberName: member })
+                          }
+                        >
+                          <Trash2 />
+                        </Button>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
             ) : (
               <p className="text-sm text-muted-foreground">
                 You are not in a team for this unit yet.
               </p>
             )}
-            <div>
-              <OriginalLink href={panel.team.sourceUrl} compact>
+            <div className="flex flex-wrap gap-2">
+              {!team.members.length && team.canCreateTeam && (
+                <Button
+                  size="sm"
+                  disabled={!writeAllowed || teamBusy}
+                  onClick={() => setTeamTarget({ kind: "create" })}
+                >
+                  <UserPlus data-icon="inline-start" />
+                  Create team
+                </Button>
+              )}
+              {team.canDeleteTeam && team.members.length > 0 && (
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  disabled={!writeAllowed || teamBusy}
+                  onClick={() => setTeamTarget({ kind: "deleteTeam" })}
+                >
+                  <Trash2 data-icon="inline-start" />
+                  Delete team
+                </Button>
+              )}
+              <OriginalLink href={team.sourceUrl} compact>
                 Manage team in ILIAS
               </OriginalLink>
             </div>
@@ -624,6 +757,66 @@ export function OwnSubmissionPanel({
                   <Trash2 data-icon="inline-start" />
                 )}
                 Delete file
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+        <Dialog
+          open={teamTarget !== null}
+          onOpenChange={(open) => {
+            if (!open && !teamBusy) setTeamTarget(null);
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {teamTarget?.kind === "create"
+                  ? "Create a team?"
+                  : teamTarget?.kind === "remove"
+                    ? `Remove ${teamTarget.memberName || "member"}?`
+                    : "Delete this team?"}
+              </DialogTitle>
+              <DialogDescription>
+                {teamTarget?.kind === "create"
+                  ? demo
+                    ? "This creates a team with you in this demo only."
+                    : "This creates a team for this unit with you as its first member in ILIAS."
+                  : teamTarget?.kind === "remove"
+                    ? demo
+                      ? "This removes the member from this demo team locally."
+                      : "This removes the member in ILIAS. Their submission no longer counts for this team."
+                    : demo
+                      ? "This deletes the team in this demo only."
+                      : "This deletes the whole team in ILIAS. The team's submission stops counting for this unit."}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button
+                variant="outline"
+                onClick={() => setTeamTarget(null)}
+                disabled={teamBusy}
+              >
+                Cancel
+              </Button>
+              <Button
+                variant={
+                  teamTarget?.kind === "create" ? "default" : "destructive"
+                }
+                onClick={confirmTeamChange}
+                disabled={teamBusy}
+              >
+                {teamBusy ? (
+                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                ) : teamTarget?.kind === "create" ? (
+                  <UserPlus data-icon="inline-start" />
+                ) : (
+                  <Trash2 data-icon="inline-start" />
+                )}
+                {teamTarget?.kind === "create"
+                  ? "Create team"
+                  : teamTarget?.kind === "remove"
+                    ? "Remove member"
+                    : "Delete team"}
               </Button>
             </DialogFooter>
           </DialogContent>

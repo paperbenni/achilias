@@ -2,8 +2,11 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
+  createOwnTeam,
   deleteExerciseUnit,
+  deleteOwnTeam,
   getLearnerFeedback,
+  removeOwnTeamMember,
   savePeerReview,
   saveLearnerFeedback,
   saveAssessment,
@@ -11,10 +14,10 @@ import {
   saveExerciseUnit,
 } from "@/lib/ilias/exercise";
 import type { AssessmentInput, UnitInput } from "@/lib/ilias/exercise-types";
-const errorMessage = (error: unknown) =>
-  error instanceof Error
-    ? error.message
-    : "The tutor action could not finish. Check ILIAS before retrying.";
+const errorMessage = (
+  error: unknown,
+  fallback = "The tutor action could not finish. Check ILIAS before retrying.",
+) => (error instanceof Error ? error.message : fallback);
 export async function assessSubmission(
   exerciseId: string,
   unitId: string,
@@ -171,5 +174,65 @@ export async function savePeerReviewAction(
     return { saved: result.saved };
   } catch (error) {
     return { error: errorMessage(error) };
+  }
+}
+export async function createOwnTeamAction(
+  exerciseId: string,
+  unitId: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await createOwnTeam(session, exerciseId, unitId);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Team creation could not finish. Check ILIAS before retrying.",
+      ),
+    };
+  }
+}
+
+export async function removeOwnTeamMemberAction(
+  exerciseId: string,
+  unitId: string,
+  memberId: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await removeOwnTeamMember(session, exerciseId, unitId, memberId);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Member removal could not finish. Check ILIAS before retrying — the member may already be removed.",
+      ),
+    };
+  }
+}
+
+export async function deleteOwnTeamAction(
+  exerciseId: string,
+  unitId: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await deleteOwnTeam(session, exerciseId, unitId);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Team deletion could not finish. Check ILIAS before retrying — the team may already be deleted.",
+      ),
+    };
   }
 }

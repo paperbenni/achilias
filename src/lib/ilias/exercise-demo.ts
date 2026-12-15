@@ -157,6 +157,8 @@ export function demoExercise(state: ExerciseState): ExerciseState {
       },
       team: {
         members: ["Alex Example", "Maya Chen", "Jonas Becker"],
+        memberIds: ["9001", "9002", "9003"],
+        canDeleteTeam: true,
         sourceUrl: base,
       },
       canUpload: true,

@@ -24,6 +24,7 @@ import {
   parseExerciseUnits,
   findPeerReviewOverviewUrl,
   parseOwnPresentation,
+  parseTeamRemoveForm,
   parsePeerReviewItemForm,
   parsePeerReviewPeers,
   parsePeerReviewOverview,
@@ -653,7 +654,13 @@ async function fetchOwnTeam(
   session: Session,
   exerciseId: string,
   unitId: string,
-  presentation: { teamUrl?: string; teamMembers: string[] | null; url: string },
+  presentation: {
+    teamUrl?: string;
+    teamMembers: string[] | null;
+    createTeamUrl?: string;
+    deleteTeamUrl?: string;
+    url: string;
+  },
 ): Promise<import("./exercise-types").OwnSubmissionTeam | undefined> {
   void exerciseId;
   if (presentation.teamUrl) {
@@ -671,6 +678,9 @@ async function fetchOwnTeam(
           members: parsedTeam.members.length
             ? parsedTeam.members
             : (presentation.teamMembers ?? []),
+          memberIds: parsedTeam.memberIds,
+          canCreateTeam: Boolean(presentation.createTeamUrl),
+          canDeleteTeam: Boolean(presentation.deleteTeamUrl),
           sourceUrl: teamPage.url,
         };
     } catch {
@@ -678,7 +688,13 @@ async function fetchOwnTeam(
     }
   }
   if (presentation.teamMembers !== null)
-    return { members: presentation.teamMembers, sourceUrl: presentation.url };
+    return {
+      members: presentation.teamMembers,
+      memberIds: presentation.teamMembers.map(() => ""),
+      canCreateTeam: Boolean(presentation.createTeamUrl),
+      canDeleteTeam: Boolean(presentation.deleteTeamUrl),
+      sourceUrl: presentation.url,
+    };
   return undefined;
 }
 async function discoverOwnSubmissionInternal(
@@ -778,6 +794,8 @@ async function discoverOwnSubmissionInternal(
     const team = await fetchOwnTeam(session, exerciseId, unitId, {
       teamUrl: parsedPresentation.teamUrl,
       teamMembers: parsedPresentation.teamMembers,
+      createTeamUrl: parsedPresentation.createTeamUrl,
+      deleteTeamUrl: parsedPresentation.deleteTeamUrl,
       url: presentation.url,
     });
     return {
@@ -804,6 +822,8 @@ async function discoverOwnSubmissionInternal(
     const team = await fetchOwnTeam(session, exerciseId, unitId, {
       teamUrl: parsedPresentation.teamUrl,
       teamMembers: parsedPresentation.teamMembers,
+      createTeamUrl: parsedPresentation.createTeamUrl,
+      deleteTeamUrl: parsedPresentation.deleteTeamUrl,
       url: presentation.url,
     });
     return {
@@ -1922,4 +1942,258 @@ export async function getPeerReviewState(
       e instanceof Error ? e.message : "Could not load peer reviews.";
     return base;
   }
+}
+function teamRemoveFields(form: ParsedForm, ids: string[]) {
+  const routing = new Set([
+    "ref_id",
+    "ass_id",
+    "member_id",
+    "part_id",
+    "cmdclass",
+    "cmdnode",
+    "baseclass",
+  ]);
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    const key = name.toLowerCase().replace(/[ .]/g, "_").replace(/\[.*$/, "");
+    if (routing.has(key) || name === "id[]" || /^cmd(?:\[|$)/i.test(name))
+      continue;
+    fields.append(name, value);
+  }
+  for (const id of ids) fields.append("id[]", id);
+  if (form.command) fields.append(form.command[0], form.command[1]);
+  return fields;
+}
+
+async function fetchTeamChangeContext(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  const root = await fetchAuthenticatedHtml(
+    session,
+    objectUrl(session.instance, "exc", exerciseId),
+  );
+  const presentationUrl = findOwnPresentationUrl(
+    root.html,
+    root.url,
+    exerciseId,
+    unitId,
+  );
+  if (!presentationUrl)
+    throw new IliasError(
+      "ILIAS has not offered a submission panel for this exercise unit.",
+      403,
+    );
+  const presentation = await fetchAuthenticatedHtml(session, presentationUrl);
+  const parsed = parseOwnPresentation(
+    presentation.html,
+    presentation.url,
+    exerciseId,
+    unitId,
+  );
+  return { presentation, parsed };
+}
+
+/**
+ * Create a team for the current user through ILIAS' createTeam link.
+ * When adoptable teams exist ILIAS shows an adoption form instead of
+ * creating — that path is reported unsupported and nothing is created.
+ * Verified by re-reading the presentation team property.
+ */
+export async function createOwnTeam(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  validIds(exerciseId, unitId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const { presentation, parsed } = await fetchTeamChangeContext(
+    session,
+    exerciseId,
+    unitId,
+  );
+  void presentation;
+  if (parsed.teamMembers && parsed.teamMembers.length > 0)
+    throw new IliasError("You already have a team for this unit.", 409);
+  if (!parsed.createTeamUrl)
+    throw new IliasError(
+      "ILIAS is not offering team creation here (for example, the deadline has passed). Open the unit in ILIAS to check.",
+      409,
+    );
+  const created = await fetchAuthenticatedHtml(session, parsed.createTeamUrl);
+  if (/createadoptedteam/i.test(created.html)) {
+    // The second next-class segment carries the command in the rendered
+    // form action; an adoption select means ILIAS created nothing yet.
+    const adoptForm = /cmd=createadoptedteam/i.test(created.html);
+    if (adoptForm)
+      throw new IliasError(
+        "ILIAS offers adopting an existing team instead of creating a new one. Use the original interface for that.",
+        409,
+      );
+  }
+  const after = await fetchTeamChangeContext(session, exerciseId, unitId);
+  if (!after.parsed.teamMembers?.length)
+    throw new IliasError(
+      "ILIAS has not confirmed this team creation. Check the unit in ILIAS before retrying.",
+      409,
+    );
+  return { created: true as const };
+}
+
+/**
+ * Remove one member from the current user's team via ILIAS' two-step
+ * confirmation (table form → confirmation form). Verified by re-reading
+ * the team page: the member must be gone. ILIAS resets the removed
+ * member's submission validity — the UI warns about that.
+ */
+export async function removeOwnTeamMember(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  memberId: string,
+) {
+  validIds(exerciseId, unitId, memberId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const { parsed } = await fetchTeamChangeContext(session, exerciseId, unitId);
+  if (!parsed.teamUrl)
+    throw new IliasError(
+      "ILIAS has not offered a team page for this unit.",
+      403,
+    );
+  const teamPage = await fetchAuthenticatedHtml(session, parsed.teamUrl);
+  const team = parseOwnTeamPage(
+    teamPage.html,
+    teamPage.url,
+    exerciseId,
+    teamPage.url,
+    unitId,
+  );
+  const memberIndex = team.memberIds.indexOf(memberId);
+  if (memberIndex < 0)
+    throw new IliasError(
+      "ILIAS has not offered this team member for removal.",
+      404,
+    );
+  const memberName = team.members[memberIndex] || memberId;
+  const confirm = parseTeamRemoveForm(
+    teamPage.html,
+    teamPage.url,
+    exerciseId,
+    unitId,
+    "confirm",
+  );
+  if (!confirm || !confirm.memberIdsInForm.includes(memberId))
+    throw new IliasError(
+      "ILIAS is not offering member removal here. Open the team page in ILIAS to check.",
+      409,
+    );
+  const confirmation = await postForm(
+    session,
+    confirm.form,
+    teamRemoveFields(confirm.form, [memberId]),
+  );
+  const removal = parseTeamRemoveForm(
+    confirmation.html,
+    confirmation.url,
+    exerciseId,
+    unitId,
+    "delete",
+  );
+  if (
+    !removal ||
+    removal.memberIdsInForm.length !== 1 ||
+    removal.memberIdsInForm[0] !== memberId
+  )
+    throw new IliasError(
+      "ILIAS did not offer the final removal confirmation, so nobody was removed. Check ILIAS before retrying.",
+      409,
+    );
+  await postForm(
+    session,
+    removal.form,
+    teamRemoveFields(removal.form, [memberId]),
+  );
+  const afterPage = await fetchAuthenticatedHtml(session, parsed.teamUrl);
+  const afterTeam = parseOwnTeamPage(
+    afterPage.html,
+    afterPage.url,
+    exerciseId,
+    afterPage.url,
+    unitId,
+  );
+  const stillThere = afterTeam.memberIds.length
+    ? afterTeam.memberIds.includes(memberId)
+    : afterTeam.members.includes(memberName);
+  if (stillThere)
+    throw new IliasError(
+      "ILIAS has not confirmed this removal. Check the team in ILIAS before retrying.",
+      409,
+    );
+  return { removed: true as const, memberId };
+}
+
+/**
+ * Delete the whole team through its recognised confirmDeleteTeam link
+ * (two-step confirmation, or ILIAS' direct path for a sole member).
+ * Verified by re-reading the presentation: no team members remain.
+ */
+export async function deleteOwnTeam(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  validIds(exerciseId, unitId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const { parsed } = await fetchTeamChangeContext(session, exerciseId, unitId);
+  if (!parsed.deleteTeamUrl)
+    throw new IliasError(
+      "ILIAS is not offering team deletion here. Open the unit in ILIAS to check.",
+      409,
+    );
+  let memberIdsBefore: string[] = [];
+  if (parsed.teamUrl) {
+    const teamPage = await fetchAuthenticatedHtml(session, parsed.teamUrl);
+    memberIdsBefore = parseOwnTeamPage(
+      teamPage.html,
+      teamPage.url,
+      exerciseId,
+      teamPage.url,
+      unitId,
+    ).memberIds.filter(Boolean);
+  }
+  const confirmation = await fetchAuthenticatedHtml(
+    session,
+    parsed.deleteTeamUrl,
+  );
+  const removal = parseTeamRemoveForm(
+    confirmation.html,
+    confirmation.url,
+    exerciseId,
+    unitId,
+    "delete",
+  );
+  if (removal) {
+    const idsKnown =
+      memberIdsBefore.length > 0 &&
+      memberIdsBefore.every((id) => removal.memberIdsInForm.includes(id)) &&
+      removal.memberIdsInForm.every((id) => memberIdsBefore.includes(id));
+    if (memberIdsBefore.length > 0 && !idsKnown)
+      throw new IliasError(
+        "ILIAS' team-deletion confirmation did not match the current team, so nothing was deleted. Check ILIAS before retrying.",
+        409,
+      );
+    await postForm(
+      session,
+      removal.form,
+      teamRemoveFields(removal.form, removal.memberIdsInForm),
+    );
+  }
+  const after = await fetchTeamChangeContext(session, exerciseId, unitId);
+  if (after.parsed.teamMembers && after.parsed.teamMembers.length > 0)
+    throw new IliasError(
+      "ILIAS has not confirmed this team deletion. Check the unit in ILIAS before retrying.",
+      409,
+    );
+  return { deleted: true as const };
 }

@@ -128,6 +128,10 @@ export type PeerReviewRow = {
 };
 export type OwnSubmissionTeam = {
   members: string[];
+  /** Aligned with members when ILIAS rendered row checkboxes; else "". */
+  memberIds?: string[];
+  canCreateTeam?: boolean;
+  canDeleteTeam?: boolean;
   sourceUrl: string;
 };
 export type OwnSubmission = {

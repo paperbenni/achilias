@@ -236,6 +236,31 @@ export function parseForumThread(
       fields: formFields($, form),
     });
   });
+  const censorForms = new Map<string, ForumActionForm>();
+  const revokeCensorForms = new Map<string, ForumActionForm>();
+  $("form").each((_, el) => {
+    const form = $(el);
+    const formAction = upstreamLink(form.attr("action") || "", sourceUrl);
+    if (!formAction) return;
+    const params = new URL(formAction).searchParams;
+    const cmd = (params.get("cmd") || "").toLowerCase();
+    if (cmd !== "addcensorship" && cmd !== "revokecensorship") return;
+    if (pageRef && params.get("ref_id") !== pageRef) return;
+    if (params.get("thr_pk") !== threadId) return;
+    const pos = params.get("pos_pk") || "";
+    if (!validObjectId(pos)) return;
+    const target = cmd === "addcensorship" ? censorForms : revokeCensorForms;
+    if (target.has(pos)) return;
+    const messageField = form
+      .find("textarea[name='cens_message'], input[name='cens_message']")
+      .first()
+      .attr("name");
+    target.set(pos, {
+      action: formAction,
+      fields: formFields($, form),
+      ...(messageField ? { messageField } : {}),
+    });
+  });
   const deleteUrls = new Map<string, string>();
   targets($, "a[href], button[data-action]", sourceUrl).forEach(
     ({ url, params }) => {
@@ -330,6 +355,10 @@ export function parseForumThread(
         ? { activateForm: activationForms.get(id) }
         : {}),
       ...(deleteUrls.get(id) ? { deleteUrl: deleteUrls.get(id) } : {}),
+      ...(censorForms.get(id) ? { censorForm: censorForms.get(id) } : {}),
+      ...(revokeCensorForms.get(id)
+        ? { revokeCensorForm: revokeCensorForms.get(id) }
+        : {}),
       moderator: row.hasClass("ilModeratorPosting"),
       status: clean(
         row

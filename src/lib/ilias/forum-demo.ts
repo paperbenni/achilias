@@ -107,6 +107,9 @@ export function demoThread(id: string): ForumThread | null {
     sourceUrl: `${root}_${id}#${postId}`,
     replyUrl: topic.closed ? undefined : base,
     deleteUrl: topic.closed ? undefined : base,
+    censorForm: topic.closed
+      ? undefined
+      : { action: base, fields: [], messageField: "cens_message" },
     markUnreadUrl:
       topic.closed || options.unread ? undefined : base,
     ...options,

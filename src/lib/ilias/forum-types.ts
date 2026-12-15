@@ -31,6 +31,8 @@ export type ForumOverview = {
 export type ForumActionForm = {
   action: string;
   fields: [string, string][];
+  /** Comment textarea name for censorship forms, when rendered. */
+  messageField?: string;
 };
 export type ForumPost = {
   id: string;
@@ -54,6 +56,10 @@ export type ForumPost = {
   activateForm?: ForumActionForm;
   /** Moderator/owner deletion link offered for this post. */
   deleteUrl?: string;
+  /** Censorship (modal) form offered for this post. */
+  censorForm?: ForumActionForm;
+  /** Revoke-censorship form offered for a censored post. */
+  revokeCensorForm?: ForumActionForm;
 };
 export type ForumThread = {
   id: string;

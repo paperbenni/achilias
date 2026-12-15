@@ -13,6 +13,8 @@ import {
   BellOff,
   Check,
   CheckCheck,
+  Eye,
+  EyeOff,
   ChevronRight,
   Info,
   Loader2,
@@ -83,6 +85,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import {
   activateForumPost,
+  censorForumPost,
   createPost,
   deleteForumPost,
   markForumPostUnread as markForumPostUnreadAction,
@@ -221,9 +224,11 @@ export function ForumView({ state }: { state: ForumState }) {
     ? (order === "newest" ? serverThread.posts.at(-1)?.id : serverThread.posts[0]?.id)
     : undefined;
   const [moderationTarget, setModerationTarget] = useState<{
-    kind: "activate" | "delete";
+    kind: "activate" | "delete" | "censor" | "revoke";
     postId: string;
   } | null>(null);
+  const [censorComment, setCensorComment] = useState("");
+  const [censoredDemoPosts, setCensoredDemoPosts] = useState<string[]>([]);
   const [moderationBusy, setModerationBusy] = useState(false);
   const [deletedDemoPosts, setDeletedDemoPosts] = useState<string[]>([]);
   const [marking, setMarking] = useState(false);
@@ -332,6 +337,11 @@ export function ForumView({ state }: { state: ForumState }) {
     );
   const posts = [...(thread?.posts || []), ...localPosts]
     .filter((post) => !(demo && deletedDemoPosts.includes(post.id)))
+    .map((post) =>
+      demo && censoredDemoPosts.includes(post.id)
+        ? { ...post, body: "", text: "", status: post.status || "Censored (demo)" }
+        : post,
+    )
     .filter((post) =>
       `${post.title} ${post.author} ${post.text}`
         .toLowerCase()
@@ -418,12 +428,41 @@ export function ForumView({ state }: { state: ForumState }) {
       if (demo) {
         if (kind === "delete")
           setDeletedDemoPosts((current) => [...current, postId]);
+        if (kind === "censor")
+          setCensoredDemoPosts((current) => [...current, postId]);
+        if (kind === "revoke")
+          setCensoredDemoPosts((current) =>
+            current.filter((id) => id !== postId),
+          );
         setModerationTarget(null);
         toast.success(
           kind === "delete"
             ? "Post removed in this demo"
-            : "Post activated in this demo",
+            : kind === "censor"
+              ? "Post censored in this demo"
+              : kind === "revoke"
+                ? "Censorship revoked in this demo"
+                : "Post activated in this demo",
         );
+        return;
+      }
+      if (kind === "censor" || kind === "revoke") {
+        const result = await censorForumPost(
+          forumId,
+          thread.id,
+          postId,
+          state.page,
+          kind === "censor" ? censorComment : "",
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
+        setModerationTarget(null);
+        toast.success(
+          "censored" in result && result.censored
+            ? "Post censored in ILIAS"
+            : "Censorship revoked in ILIAS",
+        );
+        router.refresh();
         return;
       }
       const action = kind === "activate" ? activateForumPost : deleteForumPost;
@@ -451,7 +490,6 @@ export function ForumView({ state }: { state: ForumState }) {
       setModerationBusy(false);
     }
   }
-
   async function markPostRead(postId: string) {
     if (!thread) return;
     setMarkingPost(postId);
@@ -1201,6 +1239,35 @@ export function ForumView({ state }: { state: ForumState }) {
                             <a href={`#post-${post.id}`}>#{post.id}</a>
                           </Button>
                           <div className="flex flex-wrap items-center gap-2">
+                            {post.censorForm &&
+                              !(demo && censoredDemoPosts.includes(post.id)) && (
+                                <Button
+                                  variant="ghost"
+                                  size="sm"
+                                  disabled={!state.writeAllowed || moderationBusy}
+                                  onClick={() => {
+                                    setCensorComment("");
+                                    setModerationTarget({ kind: "censor", postId: post.id });
+                                  }}
+                                >
+                                  <EyeOff data-icon="inline-start" />
+                                  Censor
+                                </Button>
+                              )}
+                            {(post.revokeCensorForm ||
+                              (demo && censoredDemoPosts.includes(post.id))) && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                disabled={!state.writeAllowed || moderationBusy}
+                                onClick={() =>
+                                  setModerationTarget({ kind: "revoke", postId: post.id })
+                                }
+                              >
+                                <Eye data-icon="inline-start" />
+                                Revoke censorship
+                              </Button>
+                            )}
                             {post.activateForm && (
                               <Button
                                 variant="outline"
@@ -1393,7 +1460,7 @@ export function ForumView({ state }: { state: ForumState }) {
           <Info />
           <AlertTitle>Actions available in ILIAS</AlertTitle>
           <AlertDescription>
-            Moderation uses the original forum.
+            Censorship and other moderation controls appear on posts when ILIAS offers them to your account.
             Replies and new topics post here when ILIAS offers their form
             and read-only mode is off; subscriptions toggle here too.
           </AlertDescription>
@@ -1410,18 +1477,43 @@ export function ForumView({ state }: { state: ForumState }) {
             <DialogTitle>
               {moderationTarget?.kind === "delete"
                 ? "Delete this post?"
-                : "Activate this post?"}
+                : moderationTarget?.kind === "censor"
+                  ? "Censor this post?"
+                  : moderationTarget?.kind === "revoke"
+                    ? "Revoke censorship?"
+                    : "Activate this post?"}
             </DialogTitle>
             <DialogDescription>
               {moderationTarget?.kind === "delete"
                 ? demo
                   ? "This removes the post (including any responses) from this demo thread locally."
                   : "This permanently deletes the post including any responses in ILIAS. This cannot be undone."
-                : demo
-                  ? "This activates the post in this demo only."
-                  : "This publishes the post in ILIAS, visible to forum readers."}
+                : moderationTarget?.kind === "censor"
+                  ? demo
+                    ? "This hides the post behind a censorship notice in this demo."
+                    : "This hides the post content behind a censorship notice in ILIAS. ILIAS may notify forum watchers."
+                  : moderationTarget?.kind === "revoke"
+                    ? demo
+                      ? "This restores the post in this demo."
+                      : "This publishes the post content again in ILIAS. ILIAS may notify forum watchers."
+                    : demo
+                      ? "This activates the post in this demo only."
+                      : "This publishes the post in ILIAS, visible to forum readers."}
             </DialogDescription>
           </DialogHeader>
+          {moderationTarget?.kind === "censor" && (
+            <div className="flex flex-col gap-2">
+              <Label htmlFor="censor-comment">Censorship comment</Label>
+              <Textarea
+                id="censor-comment"
+                value={censorComment}
+                onChange={(event) => setCensorComment(event.target.value)}
+                rows={4}
+                maxLength={5000}
+                placeholder="Why is this post being censored? (shown with the notice)"
+              />
+            </div>
+          )}
           <DialogFooter>
             <Button
               variant="outline"
@@ -1431,7 +1523,12 @@ export function ForumView({ state }: { state: ForumState }) {
               Cancel
             </Button>
             <Button
-              variant={moderationTarget?.kind === "delete" ? "destructive" : "default"}
+              variant={
+                moderationTarget?.kind === "delete" ||
+                moderationTarget?.kind === "censor"
+                  ? "destructive"
+                  : "default"
+              }
               onClick={confirmModeration}
               disabled={moderationBusy}
             >
@@ -1439,10 +1536,20 @@ export function ForumView({ state }: { state: ForumState }) {
                 <Loader2 data-icon="inline-start" className="animate-spin" />
               ) : moderationTarget?.kind === "delete" ? (
                 <Trash2 data-icon="inline-start" />
+              ) : moderationTarget?.kind === "censor" ? (
+                <EyeOff data-icon="inline-start" />
+              ) : moderationTarget?.kind === "revoke" ? (
+                <Eye data-icon="inline-start" />
               ) : (
                 <Check data-icon="inline-start" />
               )}
-              {moderationTarget?.kind === "delete" ? "Delete post" : "Activate post"}
+              {moderationTarget?.kind === "delete"
+                ? "Delete post"
+                : moderationTarget?.kind === "censor"
+                  ? "Censor post"
+                  : moderationTarget?.kind === "revoke"
+                    ? "Revoke censorship"
+                    : "Activate post"}
             </Button>
           </DialogFooter>
         </DialogContent>

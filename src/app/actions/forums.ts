@@ -3,6 +3,7 @@ import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
   activateForumPost as activateForumPostLive,
+  censorForumPost as censorForumPostLive,
   createForumPost,
   deleteForumPost as deleteForumPostLive,
   markForumPostUnread as markForumPostUnreadLive,
@@ -134,6 +135,35 @@ export async function markForumPostUnread(
       error: errorMessage(
         error,
         "Read-state change could not finish. Check ILIAS before retrying.",
+      ),
+    };
+  }
+}
+export async function censorForumPost(
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page: number,
+  message: string,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await censorForumPostLive(
+      session,
+      forumId,
+      threadId,
+      postId,
+      page,
+      message,
+    );
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Censorship change could not finish. Check ILIAS before retrying.",
       ),
     };
   }

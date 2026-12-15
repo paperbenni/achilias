@@ -771,3 +771,61 @@ export async function markForumPostUnread(
     );
   return { unread: true as const };
 }
+/**
+ * Censor or un-censor a post through its recognised modal form. Adding
+ * censorship posts the moderator comment from the form's own textarea;
+ * revoking posts the form back without one. Verified by re-reading: the
+ * offered form must flip (censor ↔ revoke). ILIAS may notify forum
+ * watchers about censorship changes — the UI dialog says so. Never retried.
+ */
+export async function censorForumPost(
+  session: Session,
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page = 0,
+  message = "",
+) {
+  validModerationIds(forumId, threadId, postId);
+  if (!Number.isInteger(page) || page < 0 || page > 99999)
+    throw new IliasError("Invalid post page.", 400);
+  const comment = message.trim();
+  if (comment.length > 5000)
+    throw new IliasError("The censorship comment is too long.", 400);
+  requireLiveWrite(session, "frm", forumId);
+  const { thread } = await fetchForum(session, forumId, threadId, page);
+  const post = thread?.posts.find((candidate) => candidate.id === postId);
+  if (!post)
+    throw new IliasError(
+      "ILIAS has not offered this post on the loaded page.",
+      404,
+    );
+  const revoke = Boolean(post.revokeCensorForm);
+  const form = post.revokeCensorForm || post.censorForm;
+  if (!form)
+    throw new IliasError(
+      "ILIAS has not offered censorship controls for this post. Refresh to see its current status, or open the forum in ILIAS.",
+      409,
+    );
+  const fields = moderationFields(form);
+  if (form.messageField) fields.set(form.messageField, comment);
+  const { response } = await fetchUpstream(session, form.action, {
+    form: fields,
+    writeKind: "frm",
+    writeId: forumId,
+  });
+  await response.body?.cancel().catch(() => undefined);
+  const after = await fetchForum(session, forumId, threadId, page);
+  const afterPost = after.thread?.posts.find(
+    (candidate) => candidate.id === postId,
+  );
+  const flipped = revoke
+    ? Boolean(afterPost?.censorForm) && !afterPost?.revokeCensorForm
+    : Boolean(afterPost?.revokeCensorForm) && !afterPost?.censorForm;
+  if (!flipped)
+    throw new IliasError(
+      "ILIAS has not confirmed this censorship change. Check the post in ILIAS before retrying.",
+      409,
+    );
+  return { censored: !revoke };
+}

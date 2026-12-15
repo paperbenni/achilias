@@ -41,7 +41,20 @@ export function extractBodyHtml($: CheerioAPI, sourceUrl: string): string | unde
     const raw = clone.html() || "";
     if (!clean(clone.text())) continue;
     const sanitized = sanitizeIliasHtml(raw.slice(0, maxBodyChars), sourceUrl);
-    if (clean(sanitized.replace(/<[^>]+>/g, " "))) return sanitized;
+    if (!clean(sanitized.replace(/<[^>]+>/g, " "))) continue;
+    // Links inside prose may leave Achilias like forum links, but a link
+    // whose command changes or deletes something must never look clickable.
+    const doc = load(sanitized);
+    doc("a[href]").each((_, el) => {
+      const href = doc(el).attr("href") || "";
+      try {
+        const cmd = (new URL(href).searchParams.get("cmd") || "").toLowerCase();
+        if (/(?:delete|remove|save|submit|logout)/.test(cmd)) doc(el).removeAttr("href");
+      } catch {
+        doc(el).removeAttr("href");
+      }
+    });
+    return doc.html() || sanitized;
   }
   return undefined;
 }

@@ -28,6 +28,10 @@ export type ForumOverview = {
   paginationDetected: boolean;
   recognized: boolean;
 };
+export type ForumActionForm = {
+  action: string;
+  fields: [string, string][];
+};
 export type ForumPost = {
   id: string;
   title: string;
@@ -45,6 +49,11 @@ export type ForumPost = {
   sourceUrl: string;
   replyUrl?: string;
   markReadUrl?: string;
+  markUnreadUrl?: string;
+  /** Moderator activation form offered for a post awaiting approval. */
+  activateForm?: ForumActionForm;
+  /** Moderator/owner deletion link offered for this post. */
+  deleteUrl?: string;
 };
 export type ForumThread = {
   id: string;

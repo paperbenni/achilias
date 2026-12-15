@@ -11,6 +11,7 @@ import {
   ArrowUpRight,
   Bell,
   BellOff,
+  Check,
   CheckCheck,
   ChevronRight,
   Info,
@@ -22,6 +23,7 @@ import {
   Plus,
   Reply,
   Search,
+  Trash2,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
@@ -79,7 +81,13 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { createPost, toggleForumSubscription } from "@/app/actions/forums";
+import {
+  activateForumPost,
+  createPost,
+  deleteForumPost,
+  markForumPostUnread as markForumPostUnreadAction,
+  toggleForumSubscription,
+} from "@/app/actions/forums";
 import type { ForumPost } from "@/lib/ilias/forum-types";
 import { RefreshButton } from "@/components/navigation/refresh-button";
 import { ForumTopicPreview } from "./forum-topic-preview";
@@ -212,6 +220,12 @@ export function ForumView({ state }: { state: ForumState }) {
     (order !== "newest" || (!serverThread.paginationDetected && serverThread.pages.length <= 1))
     ? (order === "newest" ? serverThread.posts.at(-1)?.id : serverThread.posts[0]?.id)
     : undefined;
+  const [moderationTarget, setModerationTarget] = useState<{
+    kind: "activate" | "delete";
+    postId: string;
+  } | null>(null);
+  const [moderationBusy, setModerationBusy] = useState(false);
+  const [deletedDemoPosts, setDeletedDemoPosts] = useState<string[]>([]);
   const [marking, setMarking] = useState(false);
   const [togglingSubscription, setTogglingSubscription] = useState(false);
   const [markingPost, setMarkingPost] = useState<string | null>(null);
@@ -316,11 +330,13 @@ export function ForumView({ state }: { state: ForumState }) {
       (a, b) =>
         Number(b.pinned) - Number(a.pinned) || (b.posts || 0) - (a.posts || 0),
     );
-  const posts = [...(thread?.posts || []), ...localPosts].filter((post) =>
-    `${post.title} ${post.author} ${post.text}`
-      .toLowerCase()
-      .includes(query.toLowerCase()),
-  );
+  const posts = [...(thread?.posts || []), ...localPosts]
+    .filter((post) => !(demo && deletedDemoPosts.includes(post.id)))
+    .filter((post) =>
+      `${post.title} ${post.author} ${post.text}`
+        .toLowerCase()
+        .includes(query.toLowerCase()),
+    );
   const firstUnread =
     !isMarked &&
     posts.find(
@@ -361,6 +377,78 @@ export function ForumView({ state }: { state: ForumState }) {
       );
     } finally {
       setMarking(false);
+    }
+  }
+
+  async function markPostUnread(postId: string) {
+    if (!thread) return;
+    setMarkingPost(postId);
+    try {
+      if (demo) {
+        const key = postReadKey(thread.id, postId);
+        if (!updateReadPosts((current) => current.filter((k) => k !== key)))
+          throw new Error("Your browser could not save this change.");
+        toast.success("Post marked unread in this demo");
+      } else {
+        const result = await markForumPostUnreadAction(
+          forumId,
+          thread.id,
+          postId,
+          state.page,
+          workspace.storageKey || "",
+        );
+        if ("error" in result && result.error) throw new Error(result.error);
+        router.refresh();
+        toast.success("Post marked unread in ILIAS");
+      }
+    } catch (e) {
+      toast.error(
+        e instanceof Error ? e.message : "Could not update read status.",
+      );
+    } finally {
+      setMarkingPost(null);
+    }
+  }
+
+  async function confirmModeration() {
+    if (!moderationTarget || moderationBusy || !thread) return;
+    const { kind, postId } = moderationTarget;
+    setModerationBusy(true);
+    try {
+      if (demo) {
+        if (kind === "delete")
+          setDeletedDemoPosts((current) => [...current, postId]);
+        setModerationTarget(null);
+        toast.success(
+          kind === "delete"
+            ? "Post removed in this demo"
+            : "Post activated in this demo",
+        );
+        return;
+      }
+      const action = kind === "activate" ? activateForumPost : deleteForumPost;
+      const result = await action(
+        forumId,
+        thread.id,
+        postId,
+        state.page,
+        workspace.storageKey || "",
+      );
+      if ("error" in result && result.error) throw new Error(result.error);
+      setModerationTarget(null);
+      toast.success(
+        kind === "activate" ? "Post activated in ILIAS" : "Post deleted in ILIAS",
+      );
+      router.refresh();
+    } catch (caught) {
+      setModerationTarget(null);
+      toast.error(
+        caught instanceof Error
+          ? caught.message
+          : "The moderation action could not finish. Check ILIAS before retrying.",
+      );
+    } finally {
+      setModerationBusy(false);
     }
   }
 
@@ -1113,6 +1201,53 @@ export function ForumView({ state }: { state: ForumState }) {
                             <a href={`#post-${post.id}`}>#{post.id}</a>
                           </Button>
                           <div className="flex flex-wrap items-center gap-2">
+                            {post.activateForm && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={!state.writeAllowed || moderationBusy}
+                                onClick={() =>
+                                  setModerationTarget({ kind: "activate", postId: post.id })
+                                }
+                              >
+                                <Check data-icon="inline-start" />
+                                Activate post
+                              </Button>
+                            )}
+                            {post.markUnreadUrl && !unread && (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => markPostUnread(post.id)}
+                                disabled={
+                                  markingPost === post.id ||
+                                  marking ||
+                                  pending ||
+                                  !state.writeAllowed
+                                }
+                              >
+                                {markingPost === post.id ? (
+                                  <Loader2 data-icon="inline-start" className="animate-spin" />
+                                ) : (
+                                  <CheckCheck data-icon="inline-start" />
+                                )}
+                                Mark unread
+                              </Button>
+                            )}
+                            {post.deleteUrl && (
+                              <Button
+                                variant="ghost"
+                                size="icon-sm"
+                                aria-label="Delete post"
+                                title="Delete this post"
+                                disabled={!state.writeAllowed || moderationBusy}
+                                onClick={() =>
+                                  setModerationTarget({ kind: "delete", postId: post.id })
+                                }
+                              >
+                                <Trash2 />
+                              </Button>
+                            )}
                             {unread && (demo || post.markReadUrl) && (
                               <Button
                                 variant="ghost"
@@ -1264,6 +1399,54 @@ export function ForumView({ state }: { state: ForumState }) {
           </AlertDescription>
         </Alert>
       )}
+      <Dialog
+        open={moderationTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && !moderationBusy) setModerationTarget(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>
+              {moderationTarget?.kind === "delete"
+                ? "Delete this post?"
+                : "Activate this post?"}
+            </DialogTitle>
+            <DialogDescription>
+              {moderationTarget?.kind === "delete"
+                ? demo
+                  ? "This removes the post (including any responses) from this demo thread locally."
+                  : "This permanently deletes the post including any responses in ILIAS. This cannot be undone."
+                : demo
+                  ? "This activates the post in this demo only."
+                  : "This publishes the post in ILIAS, visible to forum readers."}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              onClick={() => setModerationTarget(null)}
+              disabled={moderationBusy}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant={moderationTarget?.kind === "delete" ? "destructive" : "default"}
+              onClick={confirmModeration}
+              disabled={moderationBusy}
+            >
+              {moderationBusy ? (
+                <Loader2 data-icon="inline-start" className="animate-spin" />
+              ) : moderationTarget?.kind === "delete" ? (
+                <Trash2 data-icon="inline-start" />
+              ) : (
+                <Check data-icon="inline-start" />
+              )}
+              {moderationTarget?.kind === "delete" ? "Delete post" : "Activate post"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={composer !== null}
         onOpenChange={(open) => {

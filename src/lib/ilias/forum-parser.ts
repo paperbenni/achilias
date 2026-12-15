@@ -8,6 +8,7 @@ import { sanitizeIliasHtml } from "./html";
 import { formFields } from "./html-forms";
 export { sanitizeIliasHtml as sanitizeForumBody } from "./html";
 import type {
+  ForumActionForm,
   ForumOverview,
   ForumPageLink,
   ForumPost,
@@ -213,6 +214,39 @@ export function parseForumThread(
   const $ = load(html);
   $("script, style").remove();
   const posts: ForumPost[] = [];
+  // Moderation controls live partly outside the post rows: activation
+  // forms sit in per-post modals and the delete confirmation URL in the
+  // actions dropdown markup. Collect both page-wide, scoped strictly to
+  // this forum/thread and keyed by pos_pk.
+  const pageRef = new URL(sourceUrl).searchParams.get("ref_id");
+  const activationForms = new Map<string, ForumActionForm>();
+  $("form").each((_, el) => {
+    const form = $(el);
+    const formAction = upstreamLink(form.attr("action") || "", sourceUrl);
+    if (!formAction) return;
+    const params = new URL(formAction).searchParams;
+    if ((params.get("cmd") || "").toLowerCase() !== "performpostactivation")
+      return;
+    if (pageRef && params.get("ref_id") !== pageRef) return;
+    if (params.get("thr_pk") !== threadId) return;
+    const pos = params.get("pos_pk") || "";
+    if (!validObjectId(pos) || activationForms.has(pos)) return;
+    activationForms.set(pos, {
+      action: formAction,
+      fields: formFields($, form),
+    });
+  });
+  const deleteUrls = new Map<string, string>();
+  targets($, "a[href], button[data-action]", sourceUrl).forEach(
+    ({ url, params }) => {
+      if ((params.get("cmd") || "").toLowerCase() !== "deleteposting") return;
+      if (pageRef && params.get("ref_id") !== pageRef) return;
+      if (params.get("thr_pk") !== threadId) return;
+      const pos = params.get("pos_pk") || "";
+      if (!validObjectId(pos) || deleteUrls.has(pos)) return;
+      deleteUrls.set(pos, url);
+    },
+  );
   const stack: { id: string; depth: number }[] = [];
   const treeMode = $("#ilFrmPostList").hasClass("sort_by_posts");
   $("#ilFrmPostList > li").each((_, el) => {
@@ -288,6 +322,14 @@ export function parseForumThread(
           .toArray()
           .some((a) => /cmd=markPostRead/i.test($(a).attr("href") || "")),
       markReadUrl,
+      markUnreadUrl: action(rowDoc, sourceUrl, ["markpostunread"], {
+        threadId,
+        postId: id,
+      }),
+      ...(activationForms.get(id)
+        ? { activateForm: activationForms.get(id) }
+        : {}),
+      ...(deleteUrls.get(id) ? { deleteUrl: deleteUrls.get(id) } : {}),
       moderator: row.hasClass("ilModeratorPosting"),
       status: clean(
         row

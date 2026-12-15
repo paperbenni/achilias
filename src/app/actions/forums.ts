@@ -2,7 +2,10 @@
 import { revalidatePath } from "next/cache";
 import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
+  activateForumPost as activateForumPostLive,
   createForumPost,
+  deleteForumPost as deleteForumPostLive,
+  markForumPostUnread as markForumPostUnreadLive,
   toggleForumSubscription as toggleForumSubscriptionLive,
 } from "@/lib/ilias/forum";
 
@@ -65,6 +68,72 @@ export async function toggleForumSubscription(forumId: string, connection: strin
       error: errorMessage(
         error,
         "Subscription could not be updated. Check ILIAS before retrying.",
+      ),
+    };
+  }
+}
+
+export async function activateForumPost(
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page: number,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await activateForumPostLive(session, forumId, threadId, postId, page);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Activation could not finish. Check ILIAS before retrying.",
+      ),
+    };
+  }
+}
+
+export async function deleteForumPost(
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page: number,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await deleteForumPostLive(session, forumId, threadId, postId, page);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Deletion could not finish. Check ILIAS before retrying — the post may already be deleted.",
+      ),
+    };
+  }
+}
+
+export async function markForumPostUnread(
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page: number,
+  connection: string,
+) {
+  try {
+    const session = await requireWorkspaceConnection(connection);
+    const result = await markForumPostUnreadLive(session, forumId, threadId, postId, page);
+    revalidatePath("/", "layout");
+    return { saved: true, ...result };
+  } catch (error) {
+    return {
+      error: errorMessage(
+        error,
+        "Read-state change could not finish. Check ILIAS before retrying.",
       ),
     };
   }

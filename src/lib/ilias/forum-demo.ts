@@ -106,6 +106,9 @@ export function demoThread(id: string): ForumThread | null {
     hasEmbeddedContent: false,
     sourceUrl: `${root}_${id}#${postId}`,
     replyUrl: topic.closed ? undefined : base,
+    deleteUrl: topic.closed ? undefined : base,
+    markUnreadUrl:
+      topic.closed || options.unread ? undefined : base,
     ...options,
   });
   const content: Record<string, ForumPost[]> = {

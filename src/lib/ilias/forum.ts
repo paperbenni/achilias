@@ -651,3 +651,123 @@ export async function getForumAttachmentDownload(
     );
   return attachment;
 }
+function moderationFields(form: { fields: [string, string][] }) {
+  const fields = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    if (/^cmd(?:\[|$)/i.test(name)) continue;
+    fields.append(name, value);
+  }
+  return fields;
+}
+
+function validModerationIds(forumId: string, threadId: string, postId: string) {
+  if (!validObjectId(forumId) || !validObjectId(threadId) || !validObjectId(postId))
+    throw new IliasError("Invalid post.", 400);
+}
+
+/**
+ * Activate a post awaiting approval through its recognised modal form.
+ * Verified by re-reading the thread page: the activation form must no
+ * longer be offered for this post.
+ */
+export async function activateForumPost(
+  session: Session,
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page = 0,
+) {
+  validModerationIds(forumId, threadId, postId);
+  if (!Number.isInteger(page) || page < 0 || page > 99999)
+    throw new IliasError("Invalid post page.", 400);
+  requireLiveWrite(session, "frm", forumId);
+  const { thread } = await fetchForum(session, forumId, threadId, page);
+  const post = thread?.posts.find((candidate) => candidate.id === postId);
+  if (!post?.activateForm)
+    throw new IliasError(
+      "ILIAS has not offered post activation for this post (it may already be activated). Refresh to see its current status.",
+      409,
+    );
+  const { response } = await fetchUpstream(session, post.activateForm.action, {
+    form: moderationFields(post.activateForm),
+    writeKind: "frm",
+    writeId: forumId,
+  });
+  await response.body?.cancel().catch(() => undefined);
+  const after = await fetchForum(session, forumId, threadId, page);
+  const afterPost = after.thread?.posts.find(
+    (candidate) => candidate.id === postId,
+  );
+  if (!afterPost || afterPost.activateForm)
+    throw new IliasError(
+      "ILIAS has not confirmed this activation. Check the post in ILIAS before retrying.",
+      409,
+    );
+  return { activated: true as const };
+}
+
+/**
+ * Delete a post through its recognised deletion URL. The confirmation
+ * dialog in Achilias replaces ILIAS' interruptive modal; the deletion
+ * itself is the same GET ILIAS' modal confirm button performs. Verified
+ * by re-reading: the post must be gone from the loaded thread page.
+ */
+export async function deleteForumPost(
+  session: Session,
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page = 0,
+) {
+  validModerationIds(forumId, threadId, postId);
+  if (!Number.isInteger(page) || page < 0 || page > 99999)
+    throw new IliasError("Invalid post page.", 400);
+  requireLiveWrite(session, "frm", forumId);
+  const { thread } = await fetchForum(session, forumId, threadId, page);
+  const post = thread?.posts.find((candidate) => candidate.id === postId);
+  if (!post?.deleteUrl)
+    throw new IliasError(
+      "ILIAS has not offered deletion for this post. Refresh to see its current status, or open the forum in ILIAS.",
+      409,
+    );
+  await fetchAuthenticatedHtml(session, post.deleteUrl);
+  const after = await fetchForum(session, forumId, threadId, page);
+  if (after.thread?.posts.some((candidate) => candidate.id === postId))
+    throw new IliasError(
+      "ILIAS has not confirmed this deletion. Check the post in ILIAS before retrying.",
+      409,
+    );
+  return { deleted: true as const };
+}
+
+/** Mark a read post unread via ILIAS' offered action; verified on re-read. */
+export async function markForumPostUnread(
+  session: Session,
+  forumId: string,
+  threadId: string,
+  postId: string,
+  page = 0,
+) {
+  validModerationIds(forumId, threadId, postId);
+  if (!Number.isInteger(page) || page < 0 || page > 99999)
+    throw new IliasError("Invalid post page.", 400);
+  requireLiveWrite(session, "frm", forumId);
+  const { thread } = await fetchForum(session, forumId, threadId, page);
+  const post = thread?.posts.find((candidate) => candidate.id === postId);
+  if (!post?.markUnreadUrl)
+    throw new IliasError(
+      "This post is already unread, or ILIAS has not offered that action. Refresh to see its current status.",
+      409,
+    );
+  await fetchAuthenticatedHtml(session, post.markUnreadUrl);
+  const after = await fetchForum(session, forumId, threadId, page);
+  const afterPost = after.thread?.posts.find(
+    (candidate) => candidate.id === postId,
+  );
+  if (!afterPost?.unread)
+    throw new IliasError(
+      "ILIAS has not confirmed this read-state change. Refresh the discussion before retrying.",
+      409,
+    );
+  return { unread: true as const };
+}

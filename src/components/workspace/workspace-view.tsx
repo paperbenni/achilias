@@ -72,6 +72,176 @@ import { ParsedHtmlNotice } from "@/components/navigation/parsed-html-notice";
 import { OriginalLink } from "@/components/navigation/original-link";
 import type { Item, Workspace } from "@/lib/ilias/types";
 
+
+const ERROR_TITLES: Partial<Record<WorkspaceViewName, string>> = {
+  exercise: "Couldn’t load this exercise",
+  object: "Couldn’t load this object",
+  calendar: "Couldn’t load your calendar",
+  mail: "Couldn’t load your mail",
+  grades: "Couldn’t load your results",
+};
+
+const NOTICE_FEATURES: Partial<
+  Record<WorkspaceViewName, "exercise" | "object" | "account" | "forum">
+> = {
+  exercise: "exercise",
+  object: "object",
+  calendar: "account",
+  mail: "account",
+  grades: "account",
+};
+
+function LoadErrorPanel({
+  title,
+  error,
+  onConnect,
+  sourceUrl,
+  children,
+}: {
+  title: string;
+  error: string;
+  onConnect?: () => void;
+  sourceUrl: string;
+  children?: React.ReactNode;
+}) {
+  return (
+    <>
+      <LoadErrorAlert
+        title={title}
+        error={error}
+        onConnect={onConnect}
+        sourceUrl={sourceUrl}
+      />
+      {children}
+    </>
+  );
+}
+
+function DemoBanner({ onSignIn }: { onSignIn: () => void }) {
+  return (
+    <Alert>
+      <Sparkles />
+      <AlertTitle>You’re exploring a demo</AlertTitle>
+      <AlertDescription>
+        <span>These courses and materials are examples. </span>
+        <Button variant="link" size="sm" onClick={onSignIn}>
+          Sign in
+          <ArrowRight data-icon="inline-end" />
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+function RecentItems({
+  items,
+  demo,
+  onOpen,
+  onVisit,
+}: {
+  items: Item[];
+  demo: boolean;
+  onOpen: (item: Item) => void;
+  onVisit: (item: Item) => void;
+}) {
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center justify-between">
+        <h2 className="section-title">Recently opened</h2>
+      </div>
+      <div className="grid gap-3 md:grid-cols-2">
+        {items.slice(0, 2).map((item) => (
+          <Card key={itemKey(item)} size="sm" className="relative">
+            <CardHeader>
+              <CardTitle>
+                <ItemAction
+                  variant="link"
+                  className="resource-title px-0 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
+                  item={item}
+                  demo={demo}
+                  onOpen={onOpen}
+                  onVisit={onVisit}
+                >
+                  {item.title}
+                </ItemAction>
+              </CardTitle>
+              <CardDescription>
+                {item.context || typeNames[item.type] || "ILIAS object"}
+              </CardDescription>
+              <CardAction className="relative z-10">
+                <ItemAction
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Continue ${item.title}`}
+                  item={item}
+                  demo={demo}
+                  onOpen={onOpen}
+                  onVisit={onVisit}
+                >
+                  <ArrowUpRight />
+                </ItemAction>
+              </CardAction>
+            </CardHeader>
+          </Card>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function AccountLinksCard({
+  instance,
+  demo,
+}: {
+  instance: string;
+  demo: boolean;
+}) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center gap-2">
+          <ArrowUpRight className="size-4 text-primary" />
+          Your account in ILIAS
+        </CardTitle>
+        <CardDescription>
+          Calendar, mail, and graded work — read here, managed in ILIAS.
+        </CardDescription>
+      </CardHeader>
+      <CardFooter className="flex-wrap justify-between gap-2">
+        <div className="flex flex-wrap gap-1">
+          <Button variant="link" asChild>
+            <Link prefetch={demo} href={demoHref("/calendar", demo)}>
+              Calendar
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+          <Button variant="link" asChild>
+            <Link prefetch={demo} href={demoHref("/mail", demo)}>
+              Mail
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+          <Button variant="link" asChild>
+            <Link prefetch={demo} href={demoHref("/grades", demo)}>
+              Results &amp; grades
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+          <Button variant="link" asChild>
+            <Link prefetch={true} href={demoHref("/settings", demo)}>
+              What’s supported
+              <ArrowRight data-icon="inline-end" />
+            </Link>
+          </Button>
+        </div>
+        <OriginalLink href={instance} compact>
+          Go to ILIAS
+        </OriginalLink>
+      </CardFooter>
+    </Card>
+  );
+}
+
 export function WorkspaceView({
   data,
   view = "home",
@@ -384,39 +554,13 @@ export function WorkspaceView({
         >
           <CompatibilityNotice data={data} />
           {demo && view !== "browse" && (
-            <Alert>
-              <Sparkles />
-              <AlertTitle>You’re exploring a demo</AlertTitle>
-              <AlertDescription>
-                <span>These courses and materials are examples. </span>
-                <Button
-                  variant="link"
-                  size="sm"
-                  onClick={() => setConnectOpen(true)}
-                >
-                  Sign in
-                  <ArrowRight data-icon="inline-end" />
-                </Button>
-              </AlertDescription>
-            </Alert>
+            <DemoBanner onSignIn={() => setConnectOpen(true)} />
           )}
           {view === "forum" || view === "exercise" || view === "object" || view === "calendar" || view === "mail" || view === "grades" ? (
             <>
               {data.error ? (
-                <LoadErrorAlert
-                  title={
-                    view === "exercise"
-                      ? "Couldn’t load this exercise"
-                      : view === "object"
-                        ? "Couldn’t load this object"
-                        : view === "calendar"
-                          ? "Couldn’t load your calendar"
-                          : view === "mail"
-                            ? "Couldn’t load your mail"
-                            : view === "grades"
-                              ? "Couldn’t load your results"
-                              : "Couldn’t load this discussion"
-                  }
+                <LoadErrorPanel
+                  title={ERROR_TITLES[view] ?? "Couldn’t load this discussion"}
                   error={data.error}
                   onConnect={() => setConnectOpen(true)}
                   sourceUrl={data.page.sourceUrl}
@@ -425,15 +569,7 @@ export function WorkspaceView({
                 children
               )}
               <ParsedHtmlNotice
-                feature={
-                  view === "exercise"
-                    ? "exercise"
-                    : view === "object"
-                      ? "object"
-                      : view === "calendar" || view === "mail" || view === "grades"
-                        ? "account"
-                        : "forum"
-                }
+                feature={NOTICE_FEATURES[view] ?? "forum"}
                 sourceUrl={demo ? data.instance : source}
                 demo={demo}
               />
@@ -456,8 +592,7 @@ export function WorkspaceView({
                 />
               )}
               {data.error ? (
-                <>
-                  <LoadErrorAlert
+                  <LoadErrorPanel
                     title={
                       data.unavailable
                         ? "This learning space isn’t available to you"
@@ -470,66 +605,25 @@ export function WorkspaceView({
                         : () => setConnectOpen(true)
                     }
                     sourceUrl={source}
-                  />
-                  {view === "browse" && (
-                    <ParsedHtmlNotice
-                      compact
-                      feature="materials"
-                      sourceUrl={demo ? data.instance : source}
-                      demo={demo}
-                    />
-                  )}
-                </>
+                  >
+                    {view === "browse" && (
+                      <ParsedHtmlNotice
+                        compact
+                        feature="materials"
+                        sourceUrl={demo ? data.instance : source}
+                        demo={demo}
+                      />
+                    )}
+                  </LoadErrorPanel>
               ) : (
                 <>
                   {view === "home" && localReady && local.recent.length > 0 && (
-                    <section className="flex flex-col gap-4">
-                      <div className="flex items-center justify-between">
-                        <h2 className="section-title">Recently opened</h2>
-                      </div>
-                      <div className="grid gap-3 md:grid-cols-2">
-                        {local.recent.slice(0, 2).map((item) => (
-                          <Card
-                            key={itemKey(item)}
-                            size="sm"
-                            className="relative"
-                          >
-                            <CardHeader>
-                              <CardTitle>
-                                <ItemAction
-                                  variant="link"
-                                  className="resource-title px-0 after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring"
-                                  item={item}
-                                  demo={demo}
-                                  onOpen={openItem}
-                                  onVisit={rememberItem}
-                                >
-                                  {item.title}
-                                </ItemAction>
-                              </CardTitle>
-                              <CardDescription>
-                                {item.context ||
-                                  typeNames[item.type] ||
-                                  "ILIAS object"}
-                              </CardDescription>
-                              <CardAction className="relative z-10">
-                                <ItemAction
-                                  variant="ghost"
-                                  size="icon"
-                                  aria-label={`Continue ${item.title}`}
-                                  item={item}
-                                  demo={demo}
-                                  onOpen={openItem}
-                                  onVisit={rememberItem}
-                                >
-                                  <ArrowUpRight />
-                                </ItemAction>
-                              </CardAction>
-                            </CardHeader>
-                          </Card>
-                        ))}
-                      </div>
-                    </section>
+                    <RecentItems
+                      items={local.recent}
+                      demo={demo}
+                      onOpen={openItem}
+                      onVisit={rememberItem}
+                    />
                   )}
                   {view === "browse" && (
                     <BrowseTabs
@@ -621,49 +715,7 @@ export function WorkspaceView({
                     )
                   )}
                   {view === "home" && (
-                    <Card>
-                      <CardHeader>
-                        <CardTitle className="flex items-center gap-2">
-                          <ArrowUpRight className="size-4 text-primary" />
-                          Your account in ILIAS
-                        </CardTitle>
-                        <CardDescription>
-                          Calendar, mail, and graded work — read here, managed
-                          in ILIAS.
-                        </CardDescription>
-                      </CardHeader>
-                      <CardFooter className="flex-wrap justify-between gap-2">
-                        <div className="flex flex-wrap gap-1">
-                          <Button variant="link" asChild>
-                            <Link prefetch={demo} href={demoHref("/calendar", demo)}>
-                              Calendar
-                              <ArrowRight data-icon="inline-end" />
-                            </Link>
-                          </Button>
-                          <Button variant="link" asChild>
-                            <Link prefetch={demo} href={demoHref("/mail", demo)}>
-                              Mail
-                              <ArrowRight data-icon="inline-end" />
-                            </Link>
-                          </Button>
-                          <Button variant="link" asChild>
-                            <Link prefetch={demo} href={demoHref("/grades", demo)}>
-                              Results &amp; grades
-                              <ArrowRight data-icon="inline-end" />
-                            </Link>
-                          </Button>
-                          <Button variant="link" asChild>
-                            <Link prefetch={true} href={demoHref("/settings", demo)}>
-                              What’s supported
-                              <ArrowRight data-icon="inline-end" />
-                            </Link>
-                          </Button>
-                        </div>
-                        <OriginalLink href={data.instance} compact>
-                          Go to ILIAS
-                        </OriginalLink>
-                      </CardFooter>
-                    </Card>
+                    <AccountLinksCard instance={data.instance} demo={demo} />
                   )}
                   {view === "browse" && (
                     <ParsedHtmlNotice

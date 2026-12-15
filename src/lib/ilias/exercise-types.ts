@@ -48,6 +48,18 @@ export type UnitSettings = {
   canEdit: boolean;
   limitation?: string;
 };
+export type PeerReviewState = {
+  workspace: Workspace;
+  exerciseId: string;
+  unitId: string;
+  peers: PeerReviewPeer[];
+  peerId?: string;
+  form: { fields: PeerReviewField[]; recipient?: string } | null;
+  /** Why the form cannot be submitted natively, when ILIAS offered an unsupported one. */
+  unsupportedReason?: string;
+  writeAllowed: boolean;
+  sourceUrl?: string;
+};
 export type ExerciseState = {
   writeAllowed: boolean;
   workspace: Workspace;
@@ -67,6 +79,8 @@ export type ExerciseState = {
   ownSubmission: OwnSubmission | null;
   /** Tutor peer-review overview rows for the selected unit, when offered. */
   peerReviews?: PeerReviewRow[];
+  /** Peers this learner must review (give-feedback panel), when offered. */
+  peerReviewPeers?: PeerReviewPeer[];
 };
 /** One file the learner has already handed in. The id is empty when ILIAS
  * only listed the title (the no-upload panel path). downloadUrl is
@@ -85,6 +99,20 @@ export type OwnPeerReviewStatus = {
   received?: string;
   deadline?: string;
   giveUrl?: string;
+};
+export type PeerReviewPeer = {
+  peerId: string;
+  title: string;
+  valid: boolean | null;
+  lastUpdate: string;
+};
+export type PeerReviewField = {
+  name: string;
+  label: string;
+  kind: "text" | "select" | "checkbox";
+  value: string;
+  options?: { value: string; label: string }[];
+  required?: boolean;
 };
 export type PeerReviewRow = {
   recipient: string;

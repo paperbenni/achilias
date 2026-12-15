@@ -184,3 +184,51 @@ export function demoExercise(state: ExerciseState): ExerciseState {
     },
   };
 }
+
+export function demoPeerReviewData(peerId?: string) {
+  const peers = [
+    {
+      peerId: "9002",
+      title: "Maya Chen",
+      valid: false,
+      lastUpdate: "",
+    },
+    {
+      peerId: "9003",
+      title: "Jonas Becker",
+      valid: true,
+      lastUpdate: "10 Nov 2026, 12:00",
+    },
+  ];
+  const form = peerId
+    ? {
+        fields: [
+          {
+            name: "prccc_text_11",
+            label: "Clarity of the explanation",
+            kind: "text" as const,
+            value: "Clear structure, but the base case needs an example.",
+          },
+          {
+            name: "prccc_bool_12",
+            label: "Requirements met",
+            kind: "select" as const,
+            value: "1",
+            options: [
+              { value: "", label: "Please select" },
+              { value: "1", label: "Yes" },
+              { value: "-1", label: "No" },
+            ],
+          },
+          {
+            name: "prccc_bool_13",
+            label: "Images included",
+            kind: "checkbox" as const,
+            value: "",
+          },
+        ],
+        recipient: peers.find((peer) => peer.peerId === peerId)?.title,
+      }
+    : null;
+  return { peers, peerId, form };
+}

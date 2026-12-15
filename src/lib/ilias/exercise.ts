@@ -24,6 +24,8 @@ import {
   parseExerciseUnits,
   findPeerReviewOverviewUrl,
   parseOwnPresentation,
+  parsePeerReviewItemForm,
+  parsePeerReviewPeers,
   parsePeerReviewOverview,
   parseOwnTeamPage,
   parseOwnSubmissionScreen,
@@ -1568,4 +1570,229 @@ export async function requestBulkSubmissionDownload(
       409,
     );
   return { requested: true as const };
+}
+type PeerReviewDiscovery = {
+  panel: { html: string; url: string };
+  sourceUrl: string;
+  peers: import("./exercise-parser").PeerReviewPeerItem[];
+};
+
+/**
+ * Rediscover the give-feedback panel from the assignment presentation.
+ * The panel URL (editPeerReview) is only ever taken from the validated
+ * presentation link; peer edit links are then taken from the fresh panel.
+ */
+async function discoverPeerReviewPanel(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  rootPage?: { html: string; url: string },
+): Promise<PeerReviewDiscovery | null> {
+  const root =
+    rootPage ??
+    (await fetchAuthenticatedHtml(
+      session,
+      objectUrl(session.instance, "exc", exerciseId),
+    ));
+  const presentationUrl = findOwnPresentationUrl(
+    root.html,
+    root.url,
+    exerciseId,
+    unitId,
+  );
+  if (!presentationUrl) return null;
+  const presentation = await fetchAuthenticatedHtml(session, presentationUrl);
+  const parsed = parseOwnPresentation(
+    presentation.html,
+    presentation.url,
+    exerciseId,
+    unitId,
+  );
+  const giveUrl = parsed.peerReview?.giveUrl;
+  if (!giveUrl) return null;
+  const panel = await fetchAuthenticatedHtml(session, giveUrl);
+  return {
+    panel,
+    sourceUrl: panel.url,
+    peers: parsePeerReviewPeers(panel.html, panel.url, exerciseId, unitId),
+  };
+}
+
+export async function getPeerReviewGiving(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+) {
+  validIds(exerciseId, unitId);
+  const discovery = await discoverPeerReviewPanel(session, exerciseId, unitId);
+  if (!discovery)
+    return { peers: [] as import("./exercise-types").PeerReviewPeer[], sourceUrl: undefined as string | undefined };
+  return {
+    sourceUrl: discovery.sourceUrl,
+    peers: discovery.peers.map((peer) => ({
+      peerId: peer.peerId,
+      title: peer.title,
+      valid: peer.valid,
+      lastUpdate: peer.lastUpdate,
+    })),
+  };
+}
+
+async function fetchPeerReviewItem(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  peerId: string,
+) {
+  const discovery = await discoverPeerReviewPanel(session, exerciseId, unitId);
+  const peer = discovery?.peers.find((candidate) => candidate.peerId === peerId);
+  if (!discovery || !peer)
+    throw new IliasError(
+      "ILIAS has not offered a peer review for this recipient. Refresh the peer-review page.",
+      404,
+    );
+  const page = await fetchAuthenticatedHtml(session, peer.editUrl);
+  return parsePeerReviewItemForm(
+    page.html,
+    page.url,
+    exerciseId,
+    unitId,
+    peerId,
+  );
+}
+
+export async function getPeerReviewItemForm(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  peerId: string,
+) {
+  validIds(exerciseId, unitId, peerId);
+  return fetchPeerReviewItem(session, exerciseId, unitId, peerId);
+}
+
+function peerReviewSubmittedFields(
+  form: ParsedForm,
+  fields: import("./exercise-types").PeerReviewField[],
+  values: Record<string, string>,
+) {
+  const known = new Map(fields.map((field) => [field.name, field]));
+  for (const key of Object.keys(values))
+    if (!known.has(key))
+      throw new IliasError("Unknown peer-review field.", 400);
+  const params = new URLSearchParams();
+  for (const [name, value] of form.fields) {
+    if (known.has(name) || /^cmd(?:\[|$)/i.test(name)) continue;
+    params.append(name, value);
+  }
+  for (const field of fields) {
+    const submitted = values[field.name] ?? field.value;
+    if (submitted.length > 20000)
+      throw new IliasError("A peer-review answer is too long.", 400);
+    if (field.kind === "select") {
+      if (!field.options?.some((option) => option.value === submitted))
+        throw new IliasError("Invalid selection for a peer-review criterion.", 400);
+      params.set(field.name, submitted);
+    } else if (field.kind === "checkbox") {
+      if (submitted === "1") params.set(field.name, "1");
+      else if (submitted !== "")
+        throw new IliasError("Invalid checkbox value.", 400);
+    } else params.set(field.name, submitted);
+  }
+  if (form.command) params.append(form.command[0], form.command[1]);
+  return params;
+}
+
+/**
+ * Save one peer review through the recognised criteria form. Rating and
+ * file criteria fail closed before anything is posted (ratings save via
+ * per-criterion AJAX in ILIAS, files via upload inputs — neither is
+ * guessed here). Verified by re-reading the item form and comparing every
+ * criterion value; never retried.
+ */
+export async function savePeerReview(
+  session: Session,
+  exerciseId: string,
+  unitId: string,
+  peerId: string,
+  values: Record<string, string>,
+) {
+  validIds(exerciseId, unitId, peerId);
+  requireLiveWrite(session, "exc", exerciseId);
+  const parsed = await fetchPeerReviewItem(session, exerciseId, unitId, peerId);
+  if (!parsed.supported || !parsed.form)
+    throw new IliasError(parsed.reason || "Unsupported peer-review form.", 409);
+  const fields = peerReviewSubmittedFields(parsed.form, parsed.fields, values);
+  await postForm(session, parsed.form, fields);
+  const after = await fetchPeerReviewItem(session, exerciseId, unitId, peerId);
+  const matches = (current: string, submitted: string) =>
+    current === submitted;
+  const verified =
+    after.supported &&
+    parsed.fields.every((field) => {
+      const now = after.fields.find((candidate) => candidate.name === field.name);
+      if (!now) return false;
+      const submitted =
+        values[field.name] !== undefined
+          ? field.kind === "checkbox"
+            ? values[field.name] === "1"
+              ? "1"
+              : ""
+            : values[field.name]
+          : field.value;
+      return matches(now.value, submitted);
+    });
+  if (!verified)
+    throw new IliasError(
+      "ILIAS has not confirmed this saved peer review. Check the peer review in ILIAS before retrying.",
+      409,
+    );
+  return { saved: true as const };
+}
+
+export async function getPeerReviewState(
+  exerciseId: string,
+  unitId: string,
+  peerId: string | undefined,
+  demo = false,
+): Promise<import("./exercise-types").PeerReviewState> {
+  const { workspace, session } = await getWorkspaceContext(demo);
+  const base: import("./exercise-types").PeerReviewState = {
+    workspace,
+    exerciseId,
+    unitId,
+    peers: [],
+    form: null,
+    writeAllowed: demo || liveWriteAllowed(session, "exc", exerciseId),
+  };
+  if (demo) {
+    const { demoPeerReviewData } = await import("./exercise-demo");
+    return { ...base, ...demoPeerReviewData(peerId) };
+  }
+  if (session?.status !== "connected") return base;
+  try {
+    workspace.page = {
+      ...emptyPage(
+        objectUrl(workspace.instance, "exc", exerciseId),
+        "Peer review",
+      ),
+      authenticated: true,
+    };
+    const giving = await getPeerReviewGiving(session, exerciseId, unitId);
+    const withPeers = { ...base, peers: giving.peers, sourceUrl: giving.sourceUrl };
+    if (!peerId) return withPeers;
+    const item = await getPeerReviewItemForm(session, exerciseId, unitId, peerId);
+    return {
+      ...withPeers,
+      peerId,
+      form: item.supported
+        ? { fields: item.fields, recipient: item.recipient }
+        : null,
+      unsupportedReason: item.supported ? undefined : item.reason,
+    };
+  } catch (e) {
+    workspace.error =
+      e instanceof Error ? e.message : "Could not load peer reviews.";
+    return base;
+  }
 }

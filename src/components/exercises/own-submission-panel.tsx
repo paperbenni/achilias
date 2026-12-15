@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useRef, useState, useTransition } from "react";
 import { AlertTriangle, Archive, CheckCircle2, FileUp, Loader2, Trash2, XCircle } from "lucide-react";
 import { toast } from "sonner";
@@ -443,13 +444,21 @@ export function OwnSubmissionPanel({
                 </div>
               )}
             </dl>
-            {panel.peerReview.giveUrl && (
-              <div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" asChild>
+                <Link
+                  href={`/exercises/${exerciseId}/units/${unitId}/peer-review${demo ? "?demo=1" : ""}`}
+                  prefetch={false}
+                >
+                  Review your peers
+                </Link>
+              </Button>
+              {panel.peerReview.giveUrl && (
                 <OriginalLink href={panel.peerReview.giveUrl} compact>
                   Give feedback in ILIAS
                 </OriginalLink>
-              </div>
-            )}
+              )}
+            </div>
           </div>
         )}
         {panel.canUpload ? (

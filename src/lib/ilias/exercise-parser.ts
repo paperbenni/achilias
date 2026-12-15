@@ -1339,3 +1339,229 @@ export function parsePeerReviewOverview(
   });
   return { recognized: rows.length > 0, rows: rows.slice(0, 500) };
 }
+export type PeerReviewPeerItem = {
+  peerId: string;
+  title: string;
+  valid: boolean | null;
+  lastUpdate: string;
+  editUrl: string;
+};
+
+/**
+ * The give-feedback panel (editPeerReview): one item per assigned peer with
+ * an Edit link. Peers are only accepted from validated editPeerReviewItem
+ * links for this unit.
+ */
+export function parsePeerReviewPeers(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+): PeerReviewPeerItem[] {
+  const $ = load(html);
+  const peers: PeerReviewPeerItem[] = [];
+  const seen = new Set<string>();
+  $(".il-item").each((_, el) => {
+    const row = $(el);
+    const link = row
+      .find("a[href]")
+      .toArray()
+      .flatMap((a) => {
+        const url = upstreamLink($(a).attr("href") || "", source);
+        return url ? [url] : [];
+      })
+      .find(
+        (url) =>
+          exerciseChainCommand(
+            url,
+            PEER_REVIEW_CHAIN,
+            ["editpeerreviewitem"],
+            exerciseId,
+            unitId,
+          ),
+      );
+    if (!link) return;
+    const peerId = new URL(link).searchParams.get("peer_id") || "";
+    if (!validObjectId(peerId) || seen.has(peerId)) return;
+    seen.add(peerId);
+    const properties = new Map<string, string>();
+    row.find(".il-item-property-name").each((_, node) => {
+      properties.set(
+        clean($(node).text()).toLowerCase(),
+        clean($(node).next(".il-item-property-value").text()),
+      );
+    });
+    const validText = [...properties.entries()].find(([name]) =>
+      /valid|gültig/i.test(name),
+    )?.[1];
+    const lastUpdate =
+      [...properties.entries()].find(([name]) =>
+        /last update|zuletzt|aktualisiert/i.test(name),
+      )?.[1] || "";
+    peers.push({
+      peerId,
+      title: clean(row.find(".il-item-title").first().text()).slice(0, 300),
+      valid: validText
+        ? /^(yes|ja|valid|gültig)$/i.test(validText)
+          ? true
+          : /^(no|nein)$/i.test(validText)
+            ? false
+            : null
+        : null,
+      lastUpdate: lastUpdate.slice(0, 200),
+      editUrl: link,
+    });
+  });
+  return peers.slice(0, 100);
+}
+
+export type ParsedPeerReviewItemForm = {
+  supported: boolean;
+  reason?: string;
+  form: ParsedForm | null;
+  fields: import("./exercise-types").PeerReviewField[];
+  recipient?: string;
+};
+
+/**
+ * Strict recognition of the per-peer criteria form (updatePeerReview).
+ * Text, select, and checkbox criteria are supported; rating widgets
+ * (saved per-criterion via AJAX in ILIAS), file criteria, and any other
+ * editable control make the form unsupported — submission then fails
+ * closed with the ILIAS handoff instead of guessing.
+ */
+export function parsePeerReviewItemForm(
+  html: string,
+  source: string,
+  exerciseId: string,
+  unitId: string,
+  peerId: string,
+): ParsedPeerReviewItemForm {
+  const unsupported = (reason: string): ParsedPeerReviewItemForm => ({
+    supported: false,
+    reason,
+    form: null,
+    fields: [],
+  });
+  const $ = load(html);
+  for (const formEl of $("form").toArray()) {
+    const form = $(formEl);
+    const action = upstreamLink(form.attr("action") || "", source);
+    if (
+      !action ||
+      !exerciseChainCommand(
+        action,
+        PEER_REVIEW_CHAIN,
+        ["updatepeerreview"],
+        exerciseId,
+        unitId,
+      )
+    )
+      continue;
+    if (new URL(action).searchParams.get("peer_id") !== peerId) continue;
+    const command = deleteCommandControl($, form, "updatepeerreview");
+    if (!command) continue;
+    if (form.find("input[type='file'], .crit_widget").length)
+      return unsupported(
+        "This peer review includes rating or file criteria that Achilias cannot submit safely yet. Give feedback in ILIAS.",
+      );
+    const scopeFields = formFields($, form);
+    if (!formScopeMatches(action, scopeFields)) continue;
+    const fields: import("./exercise-types").PeerReviewField[] = [];
+    let recipient: string | undefined;
+    let badControl = false;
+    form.find(".form-group").each((_, group) => {
+      const row = $(group);
+      const label =
+        clean(row.find(".control-label, label").first().text()) || "Criterion";
+      const textarea = row.find("textarea[name]").first();
+      const select = row.find("select[name]").first();
+      const checkbox = row.find("input[type='checkbox'][name]").first();
+      const textInput = row.find("input[type='text'][name]").first();
+      const control = textarea.length
+        ? textarea
+        : select.length
+          ? select
+          : checkbox.length
+            ? checkbox
+            : textInput;
+      if (!control.length) {
+        if (!recipient && /recipient|empfänger/i.test(label))
+          recipient =
+            clean(row.find(".form-control-static, .ilFormValue, div").last().text()).slice(0, 300) ||
+            undefined;
+        return;
+      }
+      const name = control.attr("name") || "";
+      if (!/^prccc_(text|bool)_\d+$/.test(name)) {
+        badControl = true;
+        return;
+      }
+      if (textarea.length)
+        fields.push({
+          name,
+          label,
+          kind: "text",
+          value: String(textarea.val() || "").slice(0, 20000),
+          required: textarea.is("[required]"),
+        });
+      else if (select.length) {
+        const options = select
+          .find("option")
+          .toArray()
+          .map((node) => ({
+            value: $(node).attr("value") ?? clean($(node).text()),
+            label: clean($(node).text()),
+          }));
+        fields.push({
+          name,
+          label,
+          kind: "select",
+          value: String(select.val() || ""),
+          options,
+          required: select.is("[required]"),
+        });
+      } else if (checkbox.length)
+        fields.push({
+          name,
+          label,
+          kind: "checkbox",
+          value: checkbox.is(":checked") ? "1" : "",
+          required: checkbox.is("[required]"),
+        });
+      else
+        fields.push({
+          name,
+          label,
+          kind: "text",
+          value: String(textInput.val() || "").slice(0, 20000),
+          required: textInput.is("[required]"),
+        });
+    });
+    // Any editable control outside the criteria groups fails closed.
+    const known = new Set(fields.map((field) => field.name));
+    const stray = form
+      .find(
+        "textarea[name], select[name], input[type='text'][name], input[type='checkbox'][name], input[type='radio'][name], input[type='file'][name]",
+      )
+      .toArray()
+      .some((node) => {
+        const name = $(node).attr("name") || "";
+        return !known.has(name) && !$(node).is(":disabled");
+      });
+    if (badControl || stray)
+      return unsupported(
+        "This peer review form includes criteria types Achilias cannot submit safely yet. Give feedback in ILIAS.",
+      );
+    if (!fields.length) continue;
+    return {
+      supported: true,
+      form: { action, fields: scopeFields, command },
+      fields,
+      recipient,
+    };
+  }
+  return unsupported(
+    "ILIAS did not offer a recognised peer-review form here. Give feedback in ILIAS.",
+  );
+}

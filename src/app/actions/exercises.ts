@@ -4,6 +4,7 @@ import { requireWorkspaceConnection } from "@/lib/ilias/workspace-context";
 import {
   deleteExerciseUnit,
   getLearnerFeedback,
+  savePeerReview,
   saveLearnerFeedback,
   saveAssessment,
   requestBulkSubmissionDownload,
@@ -120,6 +121,29 @@ export async function requestBulkDownloadAction(
     const session = await requireWorkspaceConnection(connection);
     const result = await requestBulkSubmissionDownload(session, exerciseId, unitId);
     return { requested: result.requested };
+  } catch (error) {
+    return { error: errorMessage(error) };
+  }
+}
+export async function savePeerReviewAction(
+  exerciseId: string,
+  unitId: string,
+  peerId: string,
+  values: Record<string, string>,
+  connection: string,
+) {
+  try {
+    if (
+      !values ||
+      typeof values !== "object" ||
+      Object.keys(values).length > 50 ||
+      Object.values(values).some((value) => typeof value !== "string")
+    )
+      return { error: "Invalid peer-review values." };
+    const session = await requireWorkspaceConnection(connection);
+    const result = await savePeerReview(session, exerciseId, unitId, peerId, values);
+    revalidatePath("/", "layout");
+    return { saved: result.saved };
   } catch (error) {
     return { error: errorMessage(error) };
   }
